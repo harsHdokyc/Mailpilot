@@ -1,0 +1,175 @@
+[
+  {
+    "slug": "freelancer_local",
+    "description": "Freelancer or agency offering a service to a local business",
+    "required_fields": [
+      "sender_name",
+      "service",
+      "proof",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "{{service}} for {{company}}",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I help businesses like {{company}} with {{service}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Quick question about {{company}}'s {{service_area}}?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I help businesses like {{company}} with {{service}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  },
+  {
+    "slug": "jobseeker_dev",
+    "description": "Developer writing to founders or engineering managers for an interview or referral",
+    "required_fields": [
+      "sender_name",
+      "skill",
+      "proof",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "{{skill}} developer interested in {{company}}",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am a {{skill}} developer. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Is {{company}} hiring {{skill}} engineers?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am a {{skill}} developer. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  },
+  {
+    "slug": "jobseeker_hr",
+    "description": "Job seeker writing to HR or recruiters for an interview call",
+    "required_fields": [
+      "sender_name",
+      "skill",
+      "proof",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "{{skill}} candidate for {{company}}",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am looking for {{skill}} roles. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Any {{skill}} openings at {{company}}?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am looking for {{skill}} roles. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  },
+  {
+    "slug": "student_internship",
+    "description": "Student writing to professors or firms about an internship or project",
+    "required_fields": [
+      "sender_name",
+      "field",
+      "proof",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "Internship interest in {{field}}",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am a student in {{field}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Could {{company}} host a {{field}} intern?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I am a student in {{field}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  },
+  {
+    "slug": "founder_partnership",
+    "description": "Founder writing to a potential partner to book a partnership call",
+    "required_fields": [
+      "sender_name",
+      "offer",
+      "proof",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "Partnership idea for {{company}}",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I run a company that does {{offer}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Could we work together, {{first_name}}?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. I run a company that does {{offer}}. {{proof}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  },
+  {
+    "slug": "networking",
+    "description": "Short chat request to alumni or industry people",
+    "required_fields": [
+      "sender_name",
+      "background",
+      "cta"
+    ],
+    "variant_a": {
+      "style": "direct subject",
+      "subject": "A short chat, {{first_name}}?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. {{background}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "variant_b": {
+      "style": "question subject",
+      "subject": "Could I ask you a quick question?",
+      "body": "Hi {{first_name}},\n\nI'm {{sender_name}}. {{background}}\n\n{{personal_line}}\n\n{{cta}}\n\nThanks,\n{{sender_name}}\n\nIf this isn't relevant, reply 'no' and I won't email again."
+    },
+    "rules": {
+      "max_words": 120,
+      "tone": "friendly, plain",
+      "banned": [
+        "guarantee",
+        "100%",
+        "free money"
+      ]
+    }
+  }
+]

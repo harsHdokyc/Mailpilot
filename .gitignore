@@ -1,0 +1,27 @@
+# deps / build
+node_modules
+.next
+*.tsbuildinfo
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# Claude / AI tooling: never push
+.claude/
+.agents/
+.mcp.json
+CLAUDE.md
+skills-lock.json
+graphify-out/
+.pipeline/
+**/.claude/
+**/.agents/
+
+# cloned reference repos
+reference/
+
+# supabase local
+supabase/.branches
+supabase/.temp
