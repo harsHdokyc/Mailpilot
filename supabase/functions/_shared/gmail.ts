@@ -1,4 +1,12 @@
 // Plain fetch Gmail client. No imports: works in Node (Vercel) and Deno (Edge Functions).
+/** Error with the HTTP status and Google's reason; message stays "gmail_<status>" or the Google error string. */
+export class GmailError extends Error {
+  constructor(message: string, public status: number, public reason?: string) {
+    super(message);
+    this.name = "GmailError";
+  }
+}
+
 export async function refreshAccessToken(refreshToken: string, clientId: string, clientSecret: string) {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -6,7 +14,7 @@ export async function refreshAccessToken(refreshToken: string, clientId: string,
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret }),
   });
   const json = await res.json();
-  if (!res.ok) throw new Error(json.error ?? `token_${res.status}`); // "invalid_grant" => connection broken
+  if (!res.ok) throw new GmailError(json.error ?? `token_${res.status}`, res.status, json.error); // "invalid_grant" => connection broken
   return json.access_token as string;
 }
 
@@ -19,7 +27,10 @@ export async function sendMessage(accessToken: string, p: { from: string; to: st
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ raw: b64url(raw) }),
   });
-  if (!res.ok) throw new Error(`gmail_${res.status}`);
+  if (!res.ok) {
+    const j = await res.json().catch(() => null);
+    throw new GmailError(`gmail_${res.status}`, res.status, j?.error?.errors?.[0]?.reason ?? j?.error?.status);
+  }
   return (await res.json()) as { id: string; threadId: string };
 }
 

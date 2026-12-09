@@ -1,0 +1,40 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { GmailPanel } from "./gmail-panel";
+
+export const dynamic = "force-dynamic";
+
+const FLASH: Record<string, string> = {
+  connected: "Gmail connected.",
+  denied: "Google access was cancelled.",
+  badstate: "The connect link expired or was invalid. Try again.",
+  nosend: "Sending permission is required. Tick it and try again.",
+  norefresh: "Google did not return a refresh token. Remove MailPilot at myaccount.google.com/permissions and retry.",
+  error: "Could not connect Gmail. Try again.",
+};
+
+export default async function Settings({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/settings");
+
+  const { gmail } = await searchParams;
+  const { data: conn } = await supabase
+    .from("gmail_connections")
+    .select("gmail_address, scopes, status")
+    .maybeSingle();
+
+  return (
+    <main style={{ maxWidth: 720, margin: "40px auto" }}>
+      <p><Link href="/dashboard">← Dashboard</Link></p>
+      <h1>Settings</h1>
+      {gmail && FLASH[gmail] && <p role="status">{FLASH[gmail]}</p>}
+      <GmailPanel
+        address={conn?.gmail_address ?? null}
+        scopes={conn?.scopes ?? []}
+        broken={conn?.status === "broken"}
+      />
+    </main>
+  );
+}

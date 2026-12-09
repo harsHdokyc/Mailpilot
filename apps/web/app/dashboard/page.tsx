@@ -16,7 +16,7 @@ export default async function Dashboard() {
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h1>Dashboard</h1>
         <span>
-          {user.email} · <Link href="/settings">Settings</Link> ·{" "}
+          {user.email} · <Link href="/campaigns">Campaigns</Link> · <Link href="/settings">Settings</Link> ·{" "}
           <form action="/auth/signout" method="post" style={{ display: "inline" }}>
             <button type="submit">Sign out</button>
           </form>

@@ -1,3 +1,4 @@
+import "server-only"; // build fails if a client component imports the service-role client
 // SERVER ONLY. Service role bypasses RLS: use it just for the Vault/queue RPCs. Never import in client code.
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_URL } from "./env";

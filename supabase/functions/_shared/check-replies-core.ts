@@ -1,0 +1,82 @@
+import { bounceRateExceeded, bouncedAddresses, classifyThread, isOptOut, type ThreadMessage } from "./replies.ts";
+
+export type Sent = { id: string; email: string; campaignId: string; threadId: string };
+export type Counts = { sent: number; replied: number; bounced: number };
+
+export interface Deps {
+  /** users whose connection is ok and has the gmail.readonly scope */
+  usersWithReadAccess(): Promise<{ userId: string; address: string }[]>;
+  /** recipients of this user with status 'sent' and a thread id */
+  listSent(userId: string): Promise<Sent[]>;
+  getThread(userId: string, threadId: string): Promise<ThreadMessage[]>;
+  /** messages from mailer-daemon in the last 2 days (snippet only) */
+  searchBounces(userId: string): Promise<ThreadMessage[]>;
+  markReplied(r: Sent, m: ThreadMessage): Promise<void>;
+  markBounced(r: Sent): Promise<void>;
+  addBlock(userId: string, email: string, reason: string): Promise<void>;
+  campaignCounts(campaignId: string): Promise<Counts>;
+  /** pauses the campaign only if it is currently 'sending'; returns true when it paused */
+  pauseCampaign(campaignId: string): Promise<boolean>;
+  /** user revoked access: connection -> broken, campaigns paused */
+  markBroken(userId: string): Promise<void>;
+}
+
+export type Summary = { users: number; replied: number; bounced: number; blocked: number; paused: string[] };
+
+export async function runCheckReplies(deps: Deps): Promise<Summary> {
+  const out: Summary = { users: 0, replied: 0, bounced: 0, blocked: 0, paused: [] };
+
+  for (const u of await deps.usersWithReadAccess()) {
+    out.users++;
+    const touched = new Set<string>();
+    try {
+      const sent = await deps.listSent(u.userId);
+      const done = new Set<string>(); // recipient ids already resolved this run
+
+      // 1) replies and bounces that arrived inside the sent thread
+      for (const r of sent) {
+        const { bounce, reply } = classifyThread(await deps.getThread(u.userId, r.threadId), u.address);
+        if (bounce) {
+          await deps.markBounced(r);
+          done.add(r.id);
+          touched.add(r.campaignId);
+          out.bounced++;
+        } else if (reply) {
+          await deps.markReplied(r, reply);
+          done.add(r.id);
+          touched.add(r.campaignId);
+          out.replied++;
+          if (isOptOut(reply.snippet)) {
+            await deps.addBlock(u.userId, r.email, "opt-out reply");
+            out.blocked++;
+          }
+        }
+      }
+
+      // 2) bounce notices that Gmail did not thread with the original mail
+      const open = new Map(sent.filter((r) => !done.has(r.id)).map((r) => [r.email.toLowerCase(), r]));
+      if (open.size > 0) {
+        for (const m of await deps.searchBounces(u.userId)) {
+          for (const addr of bouncedAddresses(m.snippet, open.keys())) {
+            const r = open.get(addr)!;
+            await deps.markBounced(r);
+            open.delete(addr);
+            touched.add(r.campaignId);
+            out.bounced++;
+          }
+        }
+      }
+
+      // 3) auto-pause campaigns over the bounce limit
+      for (const campaignId of touched) {
+        if (bounceRateExceeded(await deps.campaignCounts(campaignId)) && (await deps.pauseCampaign(campaignId))) {
+          out.paused.push(campaignId);
+        }
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message === "invalid_grant") await deps.markBroken(u.userId);
+      // any other error: skip this user this round, the next cron run tries again
+    }
+  }
+  return out;
+}
