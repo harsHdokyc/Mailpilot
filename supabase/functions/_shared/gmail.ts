@@ -21,7 +21,14 @@ export async function refreshAccessToken(refreshToken: string, clientId: string,
 const b64url = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 export async function sendMessage(accessToken: string, p: { from: string; to: string; subject: string; body: string }) {
-  const raw = [`From: ${p.from}`, `To: ${p.to}`, `Subject: ${p.subject}`, "Content-Type: text/plain; charset=UTF-8", "", p.body].join("\r\n");
+  // Header values must never contain line breaks (a CRLF in an AI/user-written subject could smuggle in a Bcc: line).
+  const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+  const to = oneLine(p.to);
+  if (!/^[^\s,;<>]+@[^\s,;<>]+$/.test(to)) throw new Error("bad_recipient");
+  const subject = oneLine(p.subject);
+  // RFC 2047 encoded-word so non-ASCII subjects (accents, names) arrive intact
+  const encodedSubject = /^[\x20-\x7e]*$/.test(subject) ? subject : `=?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
+  const raw = [`From: ${oneLine(p.from)}`, `To: ${to}`, `Subject: ${encodedSubject}`, "Content-Type: text/plain; charset=UTF-8", "", p.body].join("\r\n");
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },

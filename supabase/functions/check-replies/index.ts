@@ -6,7 +6,11 @@ import { runCheckReplies, type Deps } from "../_shared/check-replies-core.ts";
 
 const READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  // only Cron (which sends the service role key) may trigger a run; the public anon key must not
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) {
+    return new Response("forbidden", { status: 403 });
+  }
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   });

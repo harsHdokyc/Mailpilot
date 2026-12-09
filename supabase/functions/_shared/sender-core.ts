@@ -23,6 +23,12 @@ export interface SenderDeps {
   setCampaignStatus(campaignId: string, status: string): Promise<void>;
   pauseUserCampaigns(userId: string): Promise<void>;
   markConnectionBroken(userId: string): Promise<void>;
+  /** atomically moves queued/approved -> sending; false when another run already owns the row */
+  claim(recipientId: string): Promise<boolean>;
+  /** rows currently claimed ('sending') by any run for this user, including the one just claimed */
+  countInFlight(userId: string): Promise<number>;
+  /** requeues claims older than 30 min that never got sent; returns how many */
+  recoverStuck(): Promise<number>;
   getAccessToken(userId: string): Promise<string>;
   send(accessToken: string, m: { from: string; to: string; subject: string; body: string }): Promise<{ id: string; threadId: string }>;
 }
@@ -40,6 +46,17 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
     if (c.status === "sending" && (await deps.countOpen(c.id)) === 0) await deps.setCampaignStatus(c.id, "done");
   };
 
+  const breakUser = async (r: RecipientRow, msgId: number) => {
+    broken.add(r.user_id);
+    await deps.markConnectionBroken(r.user_id);
+    await deps.pauseUserCampaigns(r.user_id);
+    await deps.updateRecipient(r.id, { status: "approved" }); // resumable after reconnect
+    await deps.ack(msgId);
+    sum.dropped++;
+  };
+
+  await deps.recoverStuck().catch(() => 0); // best effort: never block sending on housekeeping
+
   for (const msg of await deps.readBatch(batch)) {
     sum.read++;
     const r = await deps.getRecipient(msg.recipientId);
@@ -53,9 +70,10 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
     const now = deps.now();
     const u = await deps.getUser(r.user_id);
     const window = { start: c.window_start, end: c.window_end };
+    const sentToday = await deps.countSentSince(r.user_id, localDayStartUtc(now, u.timezone));
     const d = decideSend({
       campaignStatus: c.status, now, window, timezone: u.timezone, dailyLimit: c.daily_limit,
-      sentToday: await deps.countSentSince(r.user_id, localDayStartUtc(now, u.timezone)),
+      sentToday,
       blocked: await deps.isBlocked(r.user_id, r.email),
     });
     if (d.action === "drop_paused") { await deps.updateRecipient(r.id, { status: "approved" }); await deps.ack(msg.msgId); sum.dropped++; continue; }
@@ -69,21 +87,42 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
       continue;
     }
 
+    // another run (overlapping cron, duplicate queue message) may own this row: claim before any send
+    if (!(await deps.claim(r.id))) { await deps.ack(msg.msgId); sum.ignored++; continue; }
+    // overlapping runs can each pass the count above: re-check with in-flight claims included and back off if over the limit
+    if (sentToday + (await deps.countInFlight(r.user_id)) > c.daily_limit) {
+      await deps.updateRecipient(r.id, { status: "queued" });
+      await deps.enqueue(r.id, 600);
+      await deps.ack(msg.msgId);
+      sum.deferred++;
+      continue;
+    }
+
+    let tok = tokens.get(r.user_id);
+    if (!tok) {
+      try {
+        tok = await deps.getAccessToken(r.user_id);
+        tokens.set(r.user_id, tok);
+      } catch (err) {
+        if (isInvalidGrant(err)) { await breakUser(r, msg.msgId); continue; }
+        // Google token endpoint hiccup: not a failed send attempt, try again later
+        await deps.updateRecipient(r.id, { status: "queued" });
+        await deps.enqueue(r.id, 600);
+        await deps.ack(msg.msgId);
+        sum.deferred++;
+        continue;
+      }
+    }
+
     let sent: { id: string; threadId: string };
     try {
-      let tok = tokens.get(r.user_id);
-      if (!tok) { tok = await deps.getAccessToken(r.user_id); tokens.set(r.user_id, tok); }
       sent = await deps.send(tok, { from: u.address, to: r.email, subject: r.subject ?? "", body: r.body ?? "" });
     } catch (err) {
       if (isInvalidGrant(err)) {
-        broken.add(r.user_id);
-        await deps.markConnectionBroken(r.user_id);
-        await deps.pauseUserCampaigns(r.user_id);
-        await deps.updateRecipient(r.id, { status: "approved" }); // resumable after reconnect
-        await deps.ack(msg.msgId);
-        sum.dropped++;
+        await breakUser(r, msg.msgId);
       } else if (isRateLimit(err)) {
         limited.add(r.user_id);
+        await deps.updateRecipient(r.id, { status: "queued" });
         await deps.enqueue(r.id, 3600);
         await deps.ack(msg.msgId);
         sum.deferred++;
@@ -96,7 +135,7 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
           sum.failed++;
           await maybeDone(c);
         } else {
-          await deps.updateRecipient(r.id, { attempts });
+          await deps.updateRecipient(r.id, { status: "queued", attempts });
           await deps.enqueue(r.id, delay);
           await deps.ack(msg.msgId);
           sum.retried++;
@@ -109,7 +148,7 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
     try {
       await deps.updateRecipient(r.id, { status: "sent", gmail_thread_id: sent.threadId });
       await deps.recordSent({ userId: r.user_id, recipientId: r.id, gmailMessageId: sent.id, threadId: sent.threadId });
-    } catch { /* ids only; recipient may stay 'queued' until check-replies/manual fix */ }
+    } catch { /* ids only; recipient stays 'sending' (never claimable again, so no re-send); fix by hand */ }
     await deps.ack(msg.msgId);
     sum.sent++;
     await maybeDone(c);

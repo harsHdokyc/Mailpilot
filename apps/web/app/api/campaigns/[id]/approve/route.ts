@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeSchedule } from "@/lib/scheduling";
+import { validateEmail, type ValidateRules } from "@mailpilot/shared";
 
 export const runtime = "nodejs";
 
@@ -24,10 +25,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   let skipped = 0;
   if (!resume) {
-    const { data: pending } = await supabase.from("recipients").select("id,email,subject,body").eq("campaign_id", id).eq("status", "pending");
+    const { data: pending } = await supabase.from("recipients").select("id,email,first_name,company,subject,body").eq("campaign_id", id).eq("status", "pending");
     const rows = pending ?? [];
     const bad = rows.filter((r) => !r.subject?.trim() || !r.body?.trim()).length;
     if (bad) return err(`${bad} pending recipient(s) have no subject or body. Personalise them first.`, 400);
+    // Re-validate server-side: hand edits clear the stored issues, so never trust them. Flagged emails are not sent.
+    const { data: tpl } = await supabase.from("campaigns").select("templates(rules)").eq("id", id).maybeSingle();
+    const rules = (tpl as { templates?: { rules?: ValidateRules } | null } | null)?.templates?.rules;
+    const flagged = rows.map((r) => ({ id: r.id, issues: validateEmail({ subject: r.subject!, body: r.body!, row: r, rules }).issues })).filter((x) => x.issues.length);
+    if (flagged.length) {
+      await Promise.all(flagged.map((f) => supabase.from("recipients").update({ issues: f.issues }).eq("id", f.id)));
+      return err(`${flagged.length} email(s) have issues (see the Preview tab). Edit or delete them, then approve again.`, 400);
+    }
     const { data: blocks } = await supabase.from("block_list").select("email").eq("user_id", user.id);
     const blocked = new Set((blocks ?? []).map((b) => b.email.toLowerCase()));
     const skipIds = rows.filter((r) => blocked.has(r.email.toLowerCase())).map((r) => r.id);

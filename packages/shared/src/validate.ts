@@ -23,8 +23,10 @@ export function validateEmail(input: {
   if (!OPT_OUT.test(body)) issues.push("missing opt-out line");
   if (subject.length > 60) issues.push(`subject too long: ${subject.length} chars`);
   if (/^\s*(re|fwd?)\s*:/i.test(subject)) issues.push("fake Re:/Fwd: subject");
-  const links = body.match(/https?:\/\/\S+|www\.\S+/gi) ?? [];
+  // links incl. bare domains (evil.com); email addresses are never allowed in the body
+  const links = body.match(/https?:\/\/\S+|www\.\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|ai|app|dev|xyz|info|biz|me|ly|in|uk|de|ru|cn|top|site|online)\b(?!@)/gi) ?? [];
   if (links.length > 1) issues.push(`too many links: ${links.length}`);
+  if (/[\w.+-]+@[\w-]+\.[\w.-]+/.test(body)) issues.push("email address in body");
 
   // shortcut: heuristic only (greeting + capitalised company phrases), not a full fact check.
   const first = row.first_name?.trim();

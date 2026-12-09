@@ -27,6 +27,11 @@ describe("assignVariants", () => {
 describe("validateEmail", () => {
   const row = { first_name: "Sam", company: "Acme" };
   it("passes a good email", () => expect(validateEmail({ ...good, row }).ok).toBe(true));
+  it("flags bare-domain links and email addresses injected into the body", () => {
+    const r = validateEmail({ ...good, body: good.body + "\nSee evil.com or acme.io, mail me at x@evil.com", row });
+    expect(r.issues.join()).toContain("too many links");
+    expect(r.issues).toContain("email address in body");
+  });
   it("flags problems", () => {
     const bad = validateEmail({
       subject: "Re: " + "x".repeat(60),

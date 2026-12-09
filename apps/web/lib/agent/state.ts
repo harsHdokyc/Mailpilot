@@ -23,6 +23,8 @@ export interface Db {
   insertTemplate(userId: string, t: Template): Promise<string>; // returns id
   getCampaign(id: string): Promise<{ template_id: string | null; sender_facts: Record<string, unknown> }>;
   updateCampaign(id: string, patch: { template_id?: string; sender_facts?: Record<string, unknown> }): Promise<void>;
+  // Atomic per-campaign daily counter the user cannot write; true = allowed (and counted), false = limit reached.
+  bumpUsage(campaignId: string, kind: "regen" | "personalise" | "chat", limit: number): Promise<boolean>;
   listRecipients(campaignId: string): Promise<RecipientRow[]>; // status pending and edited=false, stable order
   savePreview(rows: { id: string; subject: string; body: string; variant: "A" | "B"; issues: string[] }[]): Promise<void>;
 }

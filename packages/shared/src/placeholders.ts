@@ -1,13 +1,14 @@
-const RE = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi;
+const RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
 
-export function findPlaceholders(text: string): string[] {
-  return [...new Set([...text.matchAll(RE)].map((m) => m[1]!))];
+// Replace {{key}} for keys present in values only; unknown placeholders stay visible.
+export function fillTemplate(text: string, values: Record<string, string | null | undefined>): string {
+  return text.replace(RE, (m, k: string) => {
+    const v = values[k];
+    return v == null ? m : v;
+  });
 }
 
-// Unknown or empty keys are left as {{key}} so validate() can flag them.
-export function fillTemplate(text: string, values: Record<string, string | undefined | null>): string {
-  return text.replace(RE, (whole, key: string) => {
-    const v = values[key];
-    return v === undefined || v === null || v === "" ? whole : v;
-  });
+// Keys of {{x}} still in the text (unique, in order of first appearance).
+export function findPlaceholders(text: string): string[] {
+  return [...new Set([...text.matchAll(RE)].map((m) => m[1]!))];
 }

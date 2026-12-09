@@ -7,7 +7,7 @@ const INSIDE = new Date("2026-03-02T12:00:00Z");
 const rec = (o: Partial<RecipientRow> = {}): RecipientRow => ({ id: "r1", user_id: "u1", campaign_id: "c1", email: "a@x.com", subject: "s", body: "b", status: "queued", attempts: 0, ...o });
 const camp = (o: Partial<CampaignRow> = {}): CampaignRow => ({ id: "c1", status: "sending", daily_limit: 30, window_start: "10:00:00", window_end: "18:00:00", ...o });
 
-function setup(o: { recipients?: RecipientRow[]; campaign?: CampaignRow; now?: Date; blocked?: boolean; sentToday?: number; open?: number; sendErr?: unknown; tokenErr?: unknown } = {}) {
+function setup(o: { recipients?: RecipientRow[]; campaign?: CampaignRow; now?: Date; blocked?: boolean; sentToday?: number; open?: number; sendErr?: unknown; tokenErr?: unknown; claimLost?: boolean; inFlight?: number } = {}) {
   const recipients = o.recipients ?? [rec()];
   const log: string[] = [];
   const patches: Record<string, unknown>[] = [];
@@ -30,6 +30,9 @@ function setup(o: { recipients?: RecipientRow[]; campaign?: CampaignRow; now?: D
     setCampaignStatus: async (_c, s) => void log.push(`campaign:${s}`),
     pauseUserCampaigns: async (u) => void log.push(`pause:${u}`),
     markConnectionBroken: async (u) => void log.push(`broken:${u}`),
+    claim: async () => !(o.claimLost ?? false),
+    countInFlight: async () => o.inFlight ?? 1,
+    recoverStuck: async () => 0,
     getAccessToken: async () => { tokenCalls++; if (o.tokenErr) throw o.tokenErr; return "tok"; },
     send: async () => { if (o.sendErr) throw o.sendErr; return { id: "m1", threadId: "t1" }; },
   };
@@ -71,7 +74,7 @@ describe("runSender", () => {
   it("first failure: attempts+1 and re-enqueue at 2 min, old message acked", async () => {
     const t = setup({ sendErr: new GmailError("gmail_500", 500) });
     await runSender(t.deps);
-    expect(t.patches).toEqual([{ id: "r1", attempts: 1 }]);
+    expect(t.patches).toEqual([{ id: "r1", status: "queued", attempts: 1 }]);
     expect(t.log).toEqual(["enqueue:r1:120", "ack:1"]);
   });
   it("second failure backs off to 10 min", async () => {
@@ -97,7 +100,7 @@ describe("runSender", () => {
     const t = setup({ recipients: [rec(), rec({ id: "r2", email: "b@x.com" })], sendErr: new GmailError("gmail_429", 429) });
     await runSender(t.deps);
     expect(t.log).toEqual(["enqueue:r1:3600", "ack:1", "enqueue:r2:3600", "ack:2"]);
-    expect(t.patches).toEqual([]);
+    expect(t.patches).toEqual([{ id: "r1", status: "queued" }]);
   });
   it("campaign goes done when no recipients are left", async () => {
     const t = setup({ open: 0 });
@@ -115,5 +118,36 @@ describe("runSender", () => {
     const t = setup({ recipients: [rec(), rec({ id: "r2", email: "b@x.com" })] });
     await runSender(t.deps);
     expect(t.tokens()).toBe(1);
+  });
+  it("claim lost (another run owns the row): ack, no send, no token fetch", async () => {
+    const t = setup({ claimLost: true });
+    const s = await runSender(t.deps);
+    expect(s.sent).toBe(0);
+    expect(s.ignored).toBe(1);
+    expect(t.log).toEqual(["ack:1"]);
+    expect(t.tokens()).toBe(0);
+  });
+  it("overlapping runs would exceed the daily limit: release the claim, defer 10 min, no send", async () => {
+    const t = setup({ campaign: camp({ daily_limit: 10 }), sentToday: 9, inFlight: 2 });
+    const s = await runSender(t.deps);
+    expect(s.sent).toBe(0);
+    expect(s.deferred).toBe(1);
+    expect(t.patches).toEqual([{ id: "r1", status: "queued" }]);
+    expect(t.tokens()).toBe(0);
+  });
+  it("token endpoint error (not invalid_grant): defer 10 min, status back to queued, no attempt counted", async () => {
+    const t = setup({ tokenErr: new Error("token_503") });
+    const s = await runSender(t.deps);
+    expect(s.deferred).toBe(1);
+    expect(t.patches).toEqual([{ id: "r1", status: "queued" }]);
+    expect(t.log).toEqual(["enqueue:r1:600", "ack:1"]);
+  });
+  it("two messages for the same recipient: only one is sent", async () => {
+    const t = setup({ recipients: [rec(), rec()] });
+    let owned = false;
+    t.deps.claim = async () => (owned ? false : (owned = true));
+    const s = await runSender(t.deps);
+    expect(s.sent).toBe(1);
+    expect(s.ignored).toBe(1);
   });
 });

@@ -10,7 +10,8 @@ export function getCheckpointer(): Promise<BaseCheckpointSaver> {
   cached ??= (async () => {
     const url = process.env.DATABASE_URL;
     if (!url) return new MemorySaver();
-    const saver = PostgresSaver.fromConnString(url);
+    // own schema, never exposed through the Supabase API (default "public" would be readable via PostgREST)
+    const saver = PostgresSaver.fromConnString(url, { schema: "langgraph" });
     await saver.setup(); // idempotent: creates the checkpoint tables on first use
     return saver;
   })();

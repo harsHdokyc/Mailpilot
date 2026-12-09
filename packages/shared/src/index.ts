@@ -34,3 +34,7 @@ export type RecipientInput = z.infer<typeof RecipientInput>;
 export const PersonalLines = z.object({
   items: z.array(z.object({ recipientId: z.string(), personalLine: z.string().max(200) })),
 });
+
+export * from "./placeholders";
+export * from "./validate";
+export * from "./variants";

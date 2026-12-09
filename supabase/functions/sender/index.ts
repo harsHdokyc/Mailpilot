@@ -38,7 +38,7 @@ function buildDeps(): SenderDeps {
       return { timezone: p?.timezone ?? "Asia/Kolkata", address: c?.gmail_address ?? "" };
     },
     isBlocked: async (userId, email) =>
-      !!ok(await db.from("block_list").select("email").eq("user_id", userId).eq("email", email).maybeSingle()),
+      !!ok(await db.from("block_list").select("email").eq("user_id", userId).eq("email", email.toLowerCase()).maybeSingle()),
     countSentSince: async (userId, since) => {
       const r = await db.from("send_log").select("*", { count: "exact", head: true }).eq("user_id", userId).gte("sent_at", since.toISOString());
       if (r.error) throw new Error(r.error.message);
@@ -57,6 +57,17 @@ function buildDeps(): SenderDeps {
     setCampaignStatus: async (id, status) => void ok(await db.from("campaigns").update({ status }).eq("id", id)),
     pauseUserCampaigns: async (userId) => void ok(await db.from("campaigns").update({ status: "paused" }).eq("user_id", userId).eq("status", "sending")),
     markConnectionBroken: async (userId) => void ok(await db.from("gmail_connections").update({ status: "broken" }).eq("user_id", userId)),
+    claim: async (id) => {
+      const r = await db.from("recipients").update({ status: "sending", claimed_at: new Date().toISOString() }).eq("id", id).in("status", ["queued", "approved"]).select("id");
+      if (r.error) throw new Error(r.error.message);
+      return (r.data ?? []).length === 1;
+    },
+    countInFlight: async (userId) => {
+      const r = await db.from("recipients").select("*", { count: "exact", head: true }).eq("user_id", userId).eq("status", "sending");
+      if (r.error) throw new Error(r.error.message);
+      return r.count ?? 0;
+    },
+    recoverStuck: async () => Number(await rpc("recover_stuck_sends", {})) || 0,
     getAccessToken: async (userId) => {
       const refresh = await rpc("get_gmail_token", { p_user: userId });
       if (typeof refresh !== "string") throw new Error("invalid_grant"); // no stored token: treat as broken connection
@@ -66,7 +77,11 @@ function buildDeps(): SenderDeps {
   };
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  // only Cron (which sends the service role key) may trigger a run; the public anon key must not
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) {
+    return new Response("forbidden", { status: 403 });
+  }
   try {
     return Response.json({ ok: true, ...(await runSender(buildDeps())) });
   } catch (e) {
