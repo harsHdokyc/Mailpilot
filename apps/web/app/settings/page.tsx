@@ -14,12 +14,12 @@ const FLASH: Record<string, string> = {
   error: "Could not connect Gmail. Try again.",
 };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ gmail?: string; ref?: string }> }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/settings");
 
-  const { gmail } = await searchParams;
+  const { gmail, ref } = await searchParams;
   const { data: conn } = await supabase
     .from("gmail_connections")
     .select("gmail_address, scopes, status")
@@ -29,7 +29,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     <main style={{ maxWidth: 720, margin: "40px auto" }}>
       <p><Link href="/dashboard">← Dashboard</Link></p>
       <h1>Settings</h1>
-      {gmail && FLASH[gmail] && <p role="status">{FLASH[gmail]}</p>}
+      {gmail && FLASH[gmail] && (
+        <p role="status">{FLASH[gmail]}{gmail === "error" && ref && /^[0-9a-f]{8}$/.test(ref) ? ` Reference: ${ref} (find it in logs/error.log).` : ""}</p>
+      )}
       <GmailPanel
         address={conn?.gmail_address ?? null}
         scopes={conn?.scopes ?? []}

@@ -1,3 +1,6 @@
+# runtime logs (logs/combined.log, logs/error.log)
+logs/
+
 # deps / build
 node_modules
 .next

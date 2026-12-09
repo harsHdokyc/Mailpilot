@@ -5,8 +5,8 @@ import type { Db, Deps, StoredTemplate } from "./state";
 
 // Uses the user-scoped client, so RLS applies to every query. userId is only for inserts.
 export function createRealDeps(supabase: SupabaseClient, userId: string): Deps {
-  const must = <T>(r: { data: T; error: { message: string } | null }) => {
-    if (r.error) throw new Error(r.error.message);
+  const must = <T>(r: { data: T; error: { message: string; code?: string; details?: string; hint?: string } | null }) => {
+    if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code, details: r.error.details, hint: r.error.hint }); // keep the Postgres code/hint for the log
     return r.data;
   };
   const db: Db = {

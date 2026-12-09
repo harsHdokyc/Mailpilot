@@ -1,9 +1,17 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function Login() {
   const [error, setError] = useState<string | null>(null);
+
+  // The server callback redirects here with ?error=auth&reason=<category>&ref=<requestId>; the real message is in logs/error.log under that ref.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("error") !== "auth") return;
+    const ref = p.get("ref");
+    setError(`Sign-in failed (${p.get("reason") ?? "unknown"}).${ref && /^[0-9a-f]{8}$/.test(ref) ? ` Reference ${ref}: see logs/error.log.` : ""}`);
+  }, []);
 
   async function signIn() {
     setError(null);

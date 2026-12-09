@@ -33,11 +33,13 @@ describe("replies", () => {
     expect(r.reply).toBeUndefined();
   });
   it("matches bounced addresses from the snippet", () => {
+    expect(bouncedAddresses("Delivery to bob@x.com failed", ["ob@x.com"])).toEqual([]); // not a substring match
     expect(bouncedAddresses("Your message to Bob@X.com couldn't be delivered", ["bob@x.com", "amy@x.com"])).toEqual(["bob@x.com"]);
   });
   it("bounce rate over 5% pauses", () => {
     expect(bounceRateExceeded({ sent: 17, replied: 1, bounced: 2 })).toBe(true);
     expect(bounceRateExceeded({ sent: 18, replied: 1, bounced: 1 })).toBe(false); // exactly 5% is not over
     expect(bounceRateExceeded({ sent: 0, replied: 0, bounced: 0 })).toBe(false);
+    expect(bounceRateExceeded({ sent: 4, replied: 0, bounced: 1 })).toBe(false); // under 20 sends: no auto-pause
   });
 });

@@ -60,7 +60,7 @@ describe("runCheckReplies", () => {
     const { deps, log } = fake({
       recipients: [sent("1", "a@x.com")],
       threads: { "t-1": [{ id: "b", from: "mailer-daemon@googlemail.com", snippet: "" }] },
-      campaignCounts: async () => ({ sent: 9, replied: 0, bounced: 1 }),
+      campaignCounts: async () => ({ sent: 19, replied: 0, bounced: 2 }),
     });
     const s = await runCheckReplies(deps);
     expect(log).toContain("pause:c1");

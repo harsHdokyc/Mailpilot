@@ -3,6 +3,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { refreshAccessToken, sendMessage } from "../_shared/gmail.ts";
 import { runSender, type SenderDeps } from "../_shared/sender-core.ts";
+import { classify, createLog, type Log } from "../_shared/log.ts";
 
 const env = (k: string) => {
   const v = Deno.env.get(k);
@@ -10,14 +11,22 @@ const env = (k: string) => {
   return v;
 };
 
-function buildDeps(): SenderDeps {
+function buildDeps(log: Log): SenderDeps {
   const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
-  const ok = <T>(r: { data: T; error: { message: string } | null }) => {
-    if (r.error) throw new Error(r.error.message);
+  // keep the Postgres code/hint/details so the log says why (e.g. 42883 = function missing, migration not applied)
+  const fail = (e: { message: string; code?: string; details?: string; hint?: string }, what?: string) =>
+    Object.assign(new Error(what ? `${what}: ${e.message}` : e.message), { code: e.code, details: e.details, hint: e.hint });
+  const ok = <T>(r: { data: T; error: { message: string; code?: string; details?: string; hint?: string } | null }) => {
+    if (r.error) throw fail(r.error);
     return r.data;
   };
-  const rpc = async (fn: string, args: Record<string, unknown>) => ok(await db.rpc(fn, args));
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const r = await db.rpc(fn, args);
+    if (r.error) throw fail(r.error, `rpc ${fn}`);
+    return r.data;
+  };
   return {
+    log,
     now: () => new Date(),
     rng: Math.random,
     readBatch: async (qty) =>
@@ -78,13 +87,18 @@ function buildDeps(): SenderDeps {
 }
 
 Deno.serve(async (req) => {
+  const log = createLog("sender");
   // only Cron (which sends the service role key) may trigger a run; the public anon key must not
   if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) {
+    log("warn", "forbidden", { hasAuthHeader: req.headers.has("Authorization") }); // wrong or missing bearer: check the Vault service_role_key secret
     return new Response("forbidden", { status: 403 });
   }
   try {
-    return Response.json({ ok: true, ...(await runSender(buildDeps())) });
+    const summary = await runSender(buildDeps(log));
+    log("info", "run.done", { summary });
+    return Response.json({ ok: true, ...summary });
   } catch (e) {
-    return Response.json({ ok: false, error: e instanceof Error ? e.message : "error" }, { status: 500 });
+    log("error", "run.failed", { err: e });
+    return Response.json({ ok: false, error: e instanceof Error ? e.message : "error", reason: classify(e) }, { status: 500 });
   }
 });

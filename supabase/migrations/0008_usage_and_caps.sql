@@ -19,6 +19,7 @@ set search_path = public
 as $$
 declare n int;
 begin
+  if p_limit <= 0 then return false; end if;
   if not exists (select 1 from campaigns where id = p_campaign and user_id = auth.uid()) then
     return false;
   end if;

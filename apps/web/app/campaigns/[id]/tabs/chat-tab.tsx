@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { apiMessage } from "@/lib/report-client-error";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -16,7 +17,7 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
     createClient().from("chat_messages").select("role, content").eq("campaign_id", campaignId).order("created_at")
       .then(({ data }) => setMessages((data ?? []) as Msg[]));
   }, [campaignId]);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [messages, progress]);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, progress]);
 
   const patchLast = (fn: (t: string) => string) =>
     setMessages((m) => m.map((x, i) => (i === m.length - 1 ? { ...x, content: fn(x.content) } : x)));
@@ -27,7 +28,7 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
     for (;;) {
       setProgress(offset === 0 ? "Writing your emails…" : `Writing emails… ${offset} done`);
       const res = await fetch(`/api/campaigns/${campaignId}/personalise?offset=${offset}`, { method: "POST" });
-      if (!res.ok) throw new Error("generation_failed");
+      if (!res.ok) throw new Error(apiMessage(await res.json().catch(() => ({})), `Email generation failed (HTTP ${res.status}).`));
       const j: { done: boolean; nextOffset: number; total: number; flagged: number } = await res.json();
       if (j.done || j.nextOffset <= offset) {
         setProgress(`Done: ${j.total} emails ready${j.flagged ? `, ${j.flagged} need a look` : ""}. Open the Preview tab to check and edit them.`);
@@ -47,7 +48,10 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
     setMessages((m) => [...m, { role: "user", content: text }, { role: "assistant", content: "" }]);
     try {
       const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId, message: text }) });
-      if (!res.ok || !res.body) throw new Error(res.status === 404 ? "Campaign not found." : "Could not reach the assistant.");
+      if (!res.ok || !res.body) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(res.status === 404 ? "Campaign not found." : apiMessage(j, `Could not reach the assistant (HTTP ${res.status}).`));
+      }
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = "";
@@ -64,7 +68,7 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
           if (event === "token") patchLast((t) => t + data.text);
           else if (event === "question") patchLast((t) => t || data.text);
           else if (event === "status") setProgress(`Working: ${String(data.node).replace(/_/g, " ")}…`);
-          else if (event === "error") throw new Error(data.message);
+          else if (event === "error") throw new Error(apiMessage(data, "The assistant failed."));
           else if (event === "done") ready = !!data.ready;
         }
       }

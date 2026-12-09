@@ -1,11 +1,14 @@
 // Pure sender logic: every side effect goes through `deps`. No imports except _shared siblings.
 import { localDayStartUtc } from "./schedule.ts";
 import { decideSend, isInvalidGrant, isRateLimit, retryDelaySec } from "./send-rules.ts";
+import type { Log } from "./log.ts";
 
 export type RecipientRow = { id: string; user_id: string; campaign_id: string; email: string; subject: string | null; body: string | null; status: string; attempts: number };
 export type CampaignRow = { id: string; status: string; daily_limit: number; window_start: string; window_end: string };
 
 export interface SenderDeps {
+  /** optional structured logger: records the real reason at every place an error is handled instead of thrown */
+  log?: Log;
   now(): Date;
   rng(): number;
   readBatch(qty: number): Promise<{ msgId: number; recipientId: string }[]>;
@@ -40,6 +43,7 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
   const tokens = new Map<string, string>(); // one access token per user per run
   const broken = new Set<string>();
   const limited = new Set<string>();
+  const log: Log = deps.log ?? (() => {});
   let deferIdx = 0;
 
   const maybeDone = async (c: CampaignRow) => {
@@ -55,7 +59,7 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
     sum.dropped++;
   };
 
-  await deps.recoverStuck().catch(() => 0); // best effort: never block sending on housekeeping
+  await deps.recoverStuck().catch((err) => { log("error", "recover_stuck.failed", { err }); return 0; }); // best effort: never block sending on housekeeping
 
   for (const msg of await deps.readBatch(batch)) {
     sum.read++;
@@ -104,7 +108,8 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
         tok = await deps.getAccessToken(r.user_id);
         tokens.set(r.user_id, tok);
       } catch (err) {
-        if (isInvalidGrant(err)) { await breakUser(r, msg.msgId); continue; }
+        if (isInvalidGrant(err)) { log("warn", "token.invalid_grant", { err, userId: r.user_id, recipientId: r.id }); await breakUser(r, msg.msgId); continue; }
+        log("error", "token.refresh_failed", { err, userId: r.user_id, recipientId: r.id });
         // Google token endpoint hiccup: not a failed send attempt, try again later
         await deps.updateRecipient(r.id, { status: "queued" });
         await deps.enqueue(r.id, 600);
@@ -119,8 +124,10 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
       sent = await deps.send(tok, { from: u.address, to: r.email, subject: r.subject ?? "", body: r.body ?? "" });
     } catch (err) {
       if (isInvalidGrant(err)) {
+        log("warn", "send.invalid_grant", { err, userId: r.user_id, recipientId: r.id });
         await breakUser(r, msg.msgId);
       } else if (isRateLimit(err)) {
+        log("warn", "send.rate_limited", { err, userId: r.user_id, recipientId: r.id });
         limited.add(r.user_id);
         await deps.updateRecipient(r.id, { status: "queued" });
         await deps.enqueue(r.id, 3600);
@@ -129,6 +136,7 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
       } else {
         const attempts = r.attempts + 1;
         const delay = retryDelaySec(attempts);
+        log("error", delay === null ? "send.failed_final" : "send.failed_will_retry", { err, userId: r.user_id, recipientId: r.id, attempts, retryInSec: delay });
         if (delay === null) {
           await deps.updateRecipient(r.id, { status: "failed", attempts });
           await deps.archive(msg.msgId);
@@ -145,10 +153,12 @@ export async function runSender(deps: SenderDeps, batch = 20): Promise<RunSummar
     }
 
     // Mail is out. Never let a bookkeeping error here trigger a re-send: always ack.
+    // send_log first (recover_stuck_sends treats a logged row as sent, never re-queues it), one retry for each write.
+    const twice = async (f: () => Promise<void>) => { try { await f(); } catch (err) { log("warn", "bookkeeping.retry", { err, recipientId: r.id }); await f(); } };
     try {
-      await deps.updateRecipient(r.id, { status: "sent", gmail_thread_id: sent.threadId });
-      await deps.recordSent({ userId: r.user_id, recipientId: r.id, gmailMessageId: sent.id, threadId: sent.threadId });
-    } catch { /* ids only; recipient stays 'sending' (never claimable again, so no re-send); fix by hand */ }
+      await twice(() => deps.recordSent({ userId: r.user_id, recipientId: r.id, gmailMessageId: sent.id, threadId: sent.threadId }));
+      await twice(() => deps.updateRecipient(r.id, { status: "sent", gmail_thread_id: sent.threadId }));
+    } catch (err) { log("error", "bookkeeping.failed_after_send", { err, recipientId: r.id, gmailMessageId: sent.id }); /* DB down after the mail went out: row stays 'sending'; if logged, recovery marks it sent, else it is re-queued (known one-off duplicate risk) */ }
     await deps.ack(msg.msgId);
     sum.sent++;
     await maybeDone(c);

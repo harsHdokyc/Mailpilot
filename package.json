@@ -6,6 +6,9 @@
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "logs": "node scripts/logs.mjs",
+    "logs:errors": "node scripts/logs.mjs --errors",
+    "logs:follow": "node scripts/logs.mjs --follow"
   }
 }

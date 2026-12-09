@@ -38,12 +38,12 @@ export function classifyThread(
 
 /** Which of our recipients does a bounce notice mention? (snippet is short, so match by address) */
 export function bouncedAddresses(snippet: string, candidates: Iterable<string>): string[] {
-  const t = snippet.toLowerCase();
-  return [...candidates].filter((c) => t.includes(c.toLowerCase()));
+  // whole-address match: candidate "ob@x.com" must not match inside "bob@x.com"
+  return [...candidates].filter((c) => new RegExp(`(?<![\\w.+%-])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(snippet));
 }
 
 /** PRD: auto-pause a campaign if bounce rate passes 5%. Rate = bounced / everything that was sent. */
 export function bounceRateExceeded(c: { sent: number; replied: number; bounced: number }, threshold = 0.05): boolean {
   const total = c.sent + c.replied + c.bounced;
-  return total > 0 && c.bounced / total > threshold;
+  return total >= 20 && c.bounced / total > threshold; // too few sends: one bounce is noise, not a 5% rate
 }

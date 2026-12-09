@@ -12,11 +12,11 @@ as $$
 declare n int := 0; r record;
 begin
   update recipients x set status = 'sent', claimed_at = null
-   where x.status = 'sending' and x.claimed_at < now() - interval '30 minutes'
+   where x.status = 'sending' and (x.claimed_at is null or x.claimed_at < now() - interval '30 minutes')
      and exists (select 1 from send_log s where s.recipient_id = x.id);
   for r in
     update recipients set status = 'queued', claimed_at = null
-     where status = 'sending' and claimed_at < now() - interval '30 minutes'
+     where status = 'sending' and (claimed_at is null or claimed_at < now() - interval '30 minutes')
     returning id
   loop
     perform pgmq.send('send_email', jsonb_build_object('recipient_id', r.id), 0);

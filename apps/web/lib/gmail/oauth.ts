@@ -35,13 +35,19 @@ export async function exchangeCode(code: string): Promise<GoogleTokens> {
       grant_type: "authorization_code",
     }),
   });
-  if (!res.ok) throw new Error(`google_token_${res.status}`);
+  if (!res.ok) {
+    // Google says why (redirect_uri_mismatch, invalid_client, invalid_grant ...): keep it so the log has the real reason
+    const g = (await res.json().catch(() => ({}))) as { error?: string; error_description?: string };
+    throw Object.assign(new Error(`google_token_${res.status}: ${g.error ?? "unknown"}${g.error_description ? ` (${g.error_description})` : ""}`), {
+      status: res.status, error_description: g.error_description, redirectUriSent: redirectUri(),
+    });
+  }
   return res.json();
 }
 
 export async function fetchGoogleEmail(accessToken: string): Promise<string> {
   const res = await fetch(USERINFO_URL, { headers: { Authorization: `Bearer ${accessToken}` } });
-  if (!res.ok) throw new Error(`google_userinfo_${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`google_userinfo_${res.status}`), { status: res.status });
   const { email } = await res.json();
   if (typeof email !== "string") throw new Error("google_no_email");
   return email;

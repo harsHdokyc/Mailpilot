@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { apiMessage } from "@/lib/report-client-error";
 
-const STATUSES = ["pending", "approved", "queued", "sent", "replied", "bounced", "failed", "skipped"] as const;
+const STATUSES = ["pending", "approved", "queued", "sending", "sent", "replied", "bounced", "failed", "skipped"] as const;
 type Result = { queued: number; skipped: number; firstSendAt: string; lastSendAt: string };
 
 export function SendTab({ campaignId }: { campaignId: string }) {
@@ -43,7 +44,7 @@ export function SendTab({ campaignId }: { campaignId: string }) {
   async function post(resume: boolean) {
     const res = await fetch(`/api/campaigns/${campaignId}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume }) });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error ?? `error ${res.status}`);
+    if (!res.ok) throw new Error(apiMessage(j, `error ${res.status}`));
     setResult(j as Result);
   }
 

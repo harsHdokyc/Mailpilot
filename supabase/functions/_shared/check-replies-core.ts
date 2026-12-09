@@ -1,9 +1,12 @@
 import { bounceRateExceeded, bouncedAddresses, classifyThread, isOptOut, type ThreadMessage } from "./replies.ts";
+import type { Log } from "./log.ts";
 
 export type Sent = { id: string; email: string; campaignId: string; threadId: string };
 export type Counts = { sent: number; replied: number; bounced: number };
 
 export interface Deps {
+  /** optional structured logger: records why a thread or user was skipped */
+  log?: Log;
   /** users whose connection is ok and has the gmail.readonly scope */
   usersWithReadAccess(): Promise<{ userId: string; address: string }[]>;
   /** recipients of this user with status 'sent' and a thread id */
@@ -25,6 +28,7 @@ export type Summary = { users: number; replied: number; bounced: number; blocked
 
 export async function runCheckReplies(deps: Deps): Promise<Summary> {
   const out: Summary = { users: 0, replied: 0, bounced: 0, blocked: 0, paused: [] };
+  const log: Log = deps.log ?? (() => {});
 
   for (const u of await deps.usersWithReadAccess()) {
     out.users++;
@@ -35,7 +39,13 @@ export async function runCheckReplies(deps: Deps): Promise<Summary> {
 
       // 1) replies and bounces that arrived inside the sent thread
       for (const r of sent) {
-        const { bounce, reply } = classifyThread(await deps.getThread(u.userId, r.threadId), u.address);
+        let msgs: ThreadMessage[];
+        try { msgs = await deps.getThread(u.userId, r.threadId); } catch (e) {
+          if (e instanceof Error && e.message === "invalid_grant") throw e;
+          log("warn", "thread.skipped", { err: e, recipientId: r.id });
+          continue; // deleted/unreadable thread: skip it, do not abort the whole user
+        }
+        const { bounce, reply } = classifyThread(msgs, u.address);
         if (bounce) {
           await deps.markBounced(r);
           done.add(r.id);
@@ -74,8 +84,12 @@ export async function runCheckReplies(deps: Deps): Promise<Summary> {
         }
       }
     } catch (e) {
-      if (e instanceof Error && e.message === "invalid_grant") await deps.markBroken(u.userId);
-      // any other error: skip this user this round, the next cron run tries again
+      if (e instanceof Error && e.message === "invalid_grant") {
+        log("warn", "user.connection_broken", { err: e, userId: u.userId });
+        await deps.markBroken(u.userId);
+      } else {
+        log("error", "user.failed", { err: e, userId: u.userId }); // skip this user this round, the next cron run tries again
+      }
     }
   }
   return out;
