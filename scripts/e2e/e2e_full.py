@@ -97,25 +97,35 @@ with logged_in_context() as ctx:
         fail(page, "emails were not generated after 3 chat turns")
     step("emails generated")
 
-    # 5. preview
-    page.goto(f"{BASE}/campaigns/{cid}?tab=preview")
-    page.get_by_role("heading", name="Preview").wait_for()
-    body = page.locator("body").inner_text()
-    if RCPT.split("@")[0] not in body:
-        fail(page, "preview does not list the recipient")
-    step("preview shows the recipient")
-
-    # 6. approve (window widened so the one email is due now)
+    # 5. send tab: no preview and no approve; one "Send now" press (paced, defaults: 3 min gap, 30/day, any time of day)
     page.goto(f"{BASE}/campaigns/{cid}?tab=send")
-    times = page.locator('input[type="time"]')
-    times.nth(0).fill("00:00")
-    times.nth(1).fill("23:59")
-    page.get_by_role("button", name=re.compile(r"Approve & schedule")).click()
-    page.wait_for_timeout(4000)
-    msg = page.locator("body").inner_text()
-    m = re.search(r"(Queued|queued)[^\n]{0,120}", msg)
-    step("approve clicked; page says: " + (m.group(0) if m else msg[-200:].replace("\n", " | ")))
+    send = page.get_by_role("button", name="Send now", exact=True)
+    send.wait_for()
+    send.click()
+    queued = page.get_by_text(re.compile(r"Queued \d+ email"))
+    try:
+        queued.first.wait_for(timeout=30_000)
+    except Exception:
+        fail(page, "no 'Queued N email' result after pressing Send now; page says: " + page.locator("main").inner_text()[-300:].replace("\n", " | "))
+    step("send pressed; page says: " + queued.first.inner_text()[:160].replace("\n", " "))
     step(f"CAMPAIGN_ID={cid}")
+
+    # 6. tracking: the email is listed, then flips to Sent when the sender cron picks it up (every minute; the tab polls every 15 s)
+    page.goto(f"{BASE}/campaigns/{cid}?tab=tracking")
+    page.get_by_role("heading", name="Tracking", exact=True).wait_for()
+    row = page.locator("tr", has_text=RCPT)
+    row.first.wait_for()
+    step("tracking lists the recipient")
+    sent = False
+    for _ in range(16):  # up to about 4 minutes
+        if re.search(r"\b(Sent|Replied)\b", row.first.inner_text()):
+            sent = True
+            break
+        page.wait_for_timeout(15_000)
+    step("tracking row: " + row.first.inner_text().replace("\n", " | ")[:200])
+    if not sent:
+        fail(page, "recipient never showed as Sent on the Tracking tab")
+    step("email shows as Sent on Tracking")
 
 if errors:
     step(f"{len(errors)} browser console/page errors (first 5):")

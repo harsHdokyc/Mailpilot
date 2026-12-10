@@ -12,6 +12,28 @@ from playwright.sync_api import sync_playwright
 LOGIN_FILE = os.environ.get("SHARED_LOGIN_JSON", r"C:\Users\hirmh\.job-agent\shared_login.json")
 
 
+def sign_in_with_google(page, base: str, email: str) -> None:
+    """Click "Continue with Google" on /login and walk Google's account chooser/consent until the app is reached."""
+    import re
+
+    page.goto(f"{base}/login")
+    page.get_by_role("button", name="Continue with Google").click()
+    for _ in range(12):
+        page.wait_for_timeout(1500)
+        host = page.url.split("/")[2] if "//" in page.url else ""
+        if host.startswith("localhost") and "/login" not in page.url:
+            return
+        if "accounts.google.com" in host:
+            acct = page.locator(f'[data-identifier="{email}"], [data-email="{email}"]').first
+            if acct.count():
+                acct.click()
+                continue
+            btn = page.get_by_role("button", name=re.compile(r"^(Continue|Allow|Confirm)$", re.I))
+            if btn.count():
+                btn.first.click()
+    raise RuntimeError(f"Google sign-in did not reach the app (at {page.url.split('?')[0]})")
+
+
 @contextmanager
 def logged_in_context(headless: bool = False):
     """Yield a context loaded from the login file. Real Chrome (Google can reject bundled Chromium); headed by default."""
