@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
 
 export default function Login() {
   const [error, setError] = useState<string | null>(null);
@@ -24,11 +25,11 @@ export default function Login() {
   }
 
   return (
-    <main style={{ maxWidth: 360, margin: "80px auto", textAlign: "center" }}>
-      <h1>MailPilot</h1>
-      <p>Sign in to connect your Gmail and send personalised outreach.</p>
-      <button onClick={signIn} style={{ padding: "10px 18px", fontSize: 16 }}>Continue with Google</button>
-      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
+    <main className="mx-auto mt-24 max-w-sm space-y-4 px-4 text-center">
+      <h1 className="text-2xl font-semibold">MailPilot</h1>
+      <p className="text-sm text-muted-foreground">Sign in to connect your Gmail and send personalised outreach.</p>
+      <Button onClick={signIn} size="lg">Continue with Google</Button>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </main>
   );
 }

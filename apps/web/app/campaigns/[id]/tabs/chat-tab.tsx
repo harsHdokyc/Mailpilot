@@ -1,28 +1,26 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiMessage } from "@/lib/report-client-error";
-
-type Msg = { role: "user" | "assistant"; content: string };
+import { chatOptions, qk, type ChatMsg } from "@/lib/queries";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function ChatTab({ campaignId }: { campaignId: string }) {
-  const [messages, setMessages] = useState<Msg[]>([]);
+  const qc = useQueryClient();
+  const { data: messages, error: loadError } = useQuery(chatOptions(campaignId));
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    createClient().from("chat_messages").select("role, content").eq("campaign_id", campaignId).order("created_at")
-      .then(({ data }) => setMessages((data ?? []) as Msg[]));
-  }, [campaignId]);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, progress]);
 
-  const patchLast = (fn: (t: string) => string) =>
-    setMessages((m) => m.map((x, i) => (i === m.length - 1 ? { ...x, content: fn(x.content) } : x)));
+  // The query cache is the live message list while streaming.
+  const setMsgs = (fn: (m: ChatMsg[]) => ChatMsg[]) => qc.setQueryData<ChatMsg[]>(qk.chat(campaignId), (m) => fn(m ?? []));
+  const patchLast = (fn: (t: string) => string) => setMsgs((m) => m.map((x, i) => (i === m.length - 1 ? { ...x, content: fn(x.content) } : x)));
 
-  // Personalise in chunks of 300 until the server says done, then point the user to the preview.
+  // Personalise in chunks of 300 until the server says done, then point the user to the Send tab.
   async function generate() {
     let offset = 0;
     for (;;) {
@@ -31,22 +29,15 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
       if (!res.ok) throw new Error(apiMessage(await res.json().catch(() => ({})), `Email generation failed (HTTP ${res.status}).`));
       const j: { done: boolean; nextOffset: number; total: number; flagged: number } = await res.json();
       if (j.done || j.nextOffset <= offset) {
-        setProgress(`Done: ${j.total} emails ready${j.flagged ? `, ${j.flagged} need a look` : ""}. Open the Preview tab to check and edit them.`);
+        setProgress(`Done: ${j.total} emails ready${j.flagged ? `, ${j.flagged} need a look` : ""}. Open the Send tab to choose when they go out.`);
         return;
       }
       offset = j.nextOffset;
     }
   }
 
-  async function send() {
-    const text = input.trim();
-    if (!text || busy) return;
-    setInput("");
-    setError(null);
-    setProgress(null);
-    setBusy(true);
-    setMessages((m) => [...m, { role: "user", content: text }, { role: "assistant", content: "" }]);
-    try {
+  const chat = useMutation({
+    mutationFn: async (text: string) => {
       const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId, message: text }) });
       if (!res.ok || !res.body) {
         const j = await res.json().catch(() => ({}));
@@ -74,36 +65,52 @@ export function ChatTab({ campaignId }: { campaignId: string }) {
       }
       setProgress(null);
       if (ready) await generate();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      return ready;
+    },
+    onMutate: (text) => {
+      setInput("");
       setProgress(null);
-    } finally {
-      setBusy(false);
-    }
-  }
+      setMsgs((m) => [...m, { role: "user", content: text }, { role: "assistant", content: "" }]);
+    },
+    onError: () => setProgress(null),
+    // Emails were written: the recipient rows, tracking list and ready count all changed.
+    onSuccess: (ready) => {
+      if (ready) for (const queryKey of [qk.recipients(campaignId), qk.tracking(campaignId), qk.sendReady(campaignId)]) void qc.invalidateQueries({ queryKey });
+    },
+  });
+
+  const busy = chat.isPending;
+  const submit = () => { const t = input.trim(); if (t && !busy) chat.mutate(t); };
 
   return (
-    <section>
-      <h2>Chat</h2>
-      {messages.length === 0 && (
-        <p style={{ color: "#555" }}>Tell me who you are and what you want, e.g. “I'm a React developer, send my intro to these founders.” I may ask up to two follow-up questions.</p>
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">Chat</h2>
+      {messages?.length === 0 && (
+        <p className="text-sm text-muted-foreground">Tell me who you are and what you want, e.g. “I'm a React developer, send my intro to these founders.” I may ask up to two follow-up questions.</p>
       )}
-      <div style={{ border: "1px solid #ddd", padding: 12, minHeight: 160, maxHeight: 420, overflowY: "auto" }}>
-        {messages.map((m, i) => (
-          <p key={i} style={{ background: m.role === "user" ? "#eef" : "#f6f6f6", padding: 8, whiteSpace: "pre-wrap" }}>
-            <b>{m.role === "user" ? "You" : "MailPilot"}:</b> {m.content || "…"}
-          </p>
-        ))}
-        {progress && <p role="status" style={{ color: "#555" }}>{progress}</p>}
+      <div className="max-h-[420px] min-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+        {loadError ? <p className="text-sm text-destructive">Could not load messages: {loadError.message}</p>
+          : !messages ? <ChatListSkeleton />
+          : messages.map((m, i) => (
+            <p key={i} className={`whitespace-pre-wrap rounded-md p-2 text-sm ${m.role === "user" ? "bg-muted" : "border"}`}>
+              <b>{m.role === "user" ? "You" : "MailPilot"}:</b> {m.content || "…"}
+            </p>
+          ))}
+        {progress && <p role="status" className="text-sm text-muted-foreground">{progress}</p>}
         <div ref={end} />
       </div>
-      {error && <p role="alert" style={{ color: "crimson" }}>{error}</p>}
-      <p style={{ display: "flex", gap: 8 }}>
-        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} style={{ flex: 1 }} disabled={busy}
+      {/* The e2e script finds this by its crimson inline colour (Next's route announcer also has role=alert), so keep the inline style. */}
+      {chat.error && <p role="alert" className="text-sm" style={{ color: "crimson" }}>{chat.error.message}</p>}
+      <div className="flex gap-2">
+        <Textarea value={input} onChange={(e) => setInput(e.target.value)} rows={2} disabled={busy}
           placeholder="Describe yourself and your goal, or ask for a change (e.g. make it more formal)"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
-        <button onClick={send} disabled={busy || !input.trim()}>{busy ? "Working…" : "Send"}</button>
-      </p>
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} />
+        <Button onClick={submit} disabled={busy || !input.trim()}>{busy ? "Working…" : "Send"}</Button>
+      </div>
     </section>
   );
+}
+
+function ChatListSkeleton() {
+  return <div className="space-y-2"><Skeleton className="h-10 w-3/4" /><Skeleton className="h-10 w-2/3" /></div>;
 }

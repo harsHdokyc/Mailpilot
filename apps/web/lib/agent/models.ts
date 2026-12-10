@@ -16,7 +16,8 @@ const failed = (e: unknown, tag: string, model: string, ms: number): never => {
 };
 
 function wrap(model: string, maxTokens: number): LLM {
-  const chat = new ChatAnthropic({ model, maxTokens, temperature: 0.4 });
+  // No temperature: Claude 5 models reject any non-default value ("temperature is deprecated for this model").
+  const chat = new ChatAnthropic({ model, maxTokens });
   const m = (system: string, user: string) => [{ role: "system", content: system }, { role: "user", content: user }];
   return {
     async structured<T>(schema: z.ZodType<T>, system: string, user: string, tag: string) {

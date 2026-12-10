@@ -7,6 +7,10 @@ export type Counts = { sent: number; replied: number; bounced: number };
 export interface Deps {
   /** optional structured logger: records why a thread or user was skipped */
   log?: Log;
+  /** thread ids that got mail from someone else in the last few days (one cheap list call). Without it every sent thread is read. */
+  recentInbound?(userId: string): Promise<Set<string>>;
+  /** true = read every thread and search bounce notices (safety net, run every 15th minute); false = only threads with new inbound mail */
+  fullScan?: boolean;
   /** users whose connection is ok and has the gmail.readonly scope */
   usersWithReadAccess(): Promise<{ userId: string; address: string }[]>;
   /** recipients of this user with status 'sent' and a thread id */
@@ -37,8 +41,18 @@ export async function runCheckReplies(deps: Deps): Promise<Summary> {
       const sent = await deps.listSent(u.userId);
       const done = new Set<string>(); // recipient ids already resolved this run
 
+      // Fast path (every minute): only open threads that actually received new mail. Falls back to reading all of them.
+      let inbound: Set<string> | null = null;
+      if (deps.recentInbound && !deps.fullScan) {
+        try { inbound = await deps.recentInbound(u.userId); } catch (e) {
+          if (e instanceof Error && e.message === "invalid_grant") throw e;
+          log("warn", "inbound.list_failed", { err: e, userId: u.userId });
+        }
+      }
+
       // 1) replies and bounces that arrived inside the sent thread
       for (const r of sent) {
+        if (inbound && !inbound.has(r.threadId)) continue;
         let msgs: ThreadMessage[];
         try { msgs = await deps.getThread(u.userId, r.threadId); } catch (e) {
           if (e instanceof Error && e.message === "invalid_grant") throw e;
@@ -65,7 +79,7 @@ export async function runCheckReplies(deps: Deps): Promise<Summary> {
 
       // 2) bounce notices that Gmail did not thread with the original mail
       const open = new Map(sent.filter((r) => !done.has(r.id)).map((r) => [r.email.toLowerCase(), r]));
-      if (open.size > 0) {
+      if (open.size > 0 && !inbound) { // bounce search is the expensive part: only on full scans (in-thread bounces are caught above)
         for (const m of await deps.searchBounces(u.userId)) {
           for (const addr of bouncedAddresses(m.snippet, open.keys())) {
             const r = open.get(addr)!;

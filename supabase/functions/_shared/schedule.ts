@@ -69,15 +69,19 @@ export function nextWindowStart(now: Date, w: Window, tz: string): Date {
   return nextDayWindowStart(now, w, tz);
 }
 
+/** gapSec: average seconds between emails (each gap is jittered +-30% so it does not look automated); default 60-180 s.
+ *  startAt: do not start before this instant (scheduled campaigns). */
 export function computeSchedule(o: {
   count: number; dailyLimit: number; windowStart: string; windowEnd: string; timezone: string; now: Date; rng: () => number;
+  gapSec?: number; startAt?: Date;
 }): Date[] {
   const { count, timezone: tz } = o;
   const limit = Math.min(100, Math.max(1, Math.floor(o.dailyLimit)));
   const w: Window = { start: o.windowStart, end: o.windowEnd };
   const out: Date[] = [];
   if (count <= 0) return out;
-  let t = nextWindowStart(o.now, w, tz).getTime();
+  const from = o.startAt && o.startAt > o.now ? o.startAt : o.now;
+  let t = nextWindowStart(from, w, tz).getTime();
   let p = zonedParts(new Date(t), tz);
   let { e } = bounds(p.y, p.m, p.d, w, tz);
   if (!(bounds(p.y, p.m, p.d, w, tz).s < e)) throw new Error("window_end must be after window_start");
@@ -93,7 +97,8 @@ export function computeSchedule(o: {
     }
     out.push(new Date(t));
     n++;
-    t += (60 + Math.floor(o.rng() * 121)) * 1000; // 60-180 s
+    const gap = o.gapSec ? Math.round(o.gapSec * (0.7 + o.rng() * 0.6)) : 60 + Math.floor(o.rng() * 121);
+    t += gap * 1000;
   }
   return out;
 }

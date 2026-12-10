@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export const dynamic = "force-dynamic";
 
@@ -31,20 +33,20 @@ export default async function Campaigns() {
     .order("created_at", { ascending: false });
 
   return (
-    <main style={{ maxWidth: 720, margin: "40px auto" }}>
-      <p><Link href="/dashboard">&larr; Dashboard</Link></p>
-      <h1>Campaigns</h1>
-      <form action={createCampaign} style={{ display: "flex", gap: 8, margin: "16px 0" }}>
-        <input name="name" required maxLength={120} placeholder="Campaign name" style={{ flex: 1, padding: 6 }} />
-        <button type="submit">New campaign</button>
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <Link href="/dashboard" className="text-sm text-muted-foreground hover:underline">&larr; Dashboard</Link>
+      <h1 className="mt-2 text-2xl font-semibold">Campaigns</h1>
+      <form action={createCampaign} className="my-4 flex gap-2">
+        <Input name="name" required maxLength={120} placeholder="Campaign name" />
+        <Button type="submit">New campaign</Button>
       </form>
-      {error && <p style={{ color: "crimson" }}>Could not load campaigns: {error.message}</p>}
-      {!error && !campaigns?.length && <p>No campaigns yet. Create one above.</p>}
-      <ul style={{ listStyle: "none", padding: 0 }}>
+      {error && <p className="text-sm text-destructive">Could not load campaigns: {error.message}</p>}
+      {!error && !campaigns?.length && <p className="text-sm text-muted-foreground">No campaigns yet. Create one above.</p>}
+      <ul className="divide-y border-y">
         {campaigns?.map((c) => (
-          <li key={c.id} style={{ padding: "8px 0", borderBottom: "1px solid #ddd" }}>
-            <Link href={`/campaigns/${c.id}`}>{c.name}</Link>{" "}
-            <span style={{ color: "#666" }}>
+          <li key={c.id} className="py-2 text-sm">
+            <Link href={`/campaigns/${c.id}`} className="font-medium hover:underline">{c.name}</Link>{" "}
+            <span className="text-muted-foreground">
               · {c.status} · {c.created_at ? new Date(c.created_at).toLocaleDateString() : ""}
             </span>
           </li>

@@ -1,5 +1,5 @@
 import { interrupt } from "@langchain/langgraph";
-import { DEFAULTS } from "../prompts";
+import { DEFAULTS, RECIPIENT_FIELDS } from "../prompts";
 import type { AgentState, AgentUpdate, Deps } from "../state";
 
 export const MAX_ASK_ROUNDS = 2;
@@ -7,7 +7,8 @@ export const MAX_ASK_ROUNDS = 2;
 // Calls interrupt() at most once per invocation, before any other await, so a resume replays nothing.
 // The graph routes back to intake when needsIntake is true.
 export const checkMissing = (deps: Deps) => async (state: AgentState): Promise<AgentUpdate> => {
-  const need = state.template?.required_fields ?? [];
+  // also covers templates saved before the create_template filter existed
+  const need = (state.template?.required_fields ?? []).filter((k) => !RECIPIENT_FIELDS.includes(k));
   const missing = need.filter((k) => !state.senderFacts[k]?.trim());
   if (missing.length && state.askRounds < MAX_ASK_ROUNDS) {
     const answer = interrupt(`I still need: ${missing.join(", ")}. Can you tell me?`);

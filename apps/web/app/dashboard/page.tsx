@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +13,19 @@ export default async function Dashboard() {
   const { count } = await supabase.from("campaigns").select("id", { count: "exact", head: true });
 
   return (
-    <main style={{ maxWidth: 720, margin: "40px auto" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1>Dashboard</h1>
-        <span>
-          {user.email} · <Link href="/campaigns">Campaigns</Link> · <Link href="/settings">Settings</Link> ·{" "}
-          <form action="/auth/signout" method="post" style={{ display: "inline" }}>
-            <button type="submit">Sign out</button>
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <div className="flex items-center gap-4 text-sm">
+          <span className="text-muted-foreground">{user.email}</span>
+          <Link href="/campaigns" className="hover:underline">Campaigns</Link>
+          <Link href="/settings" className="hover:underline">Settings</Link>
+          <form action="/auth/signout" method="post">
+            <Button type="submit" variant="outline" size="sm">Sign out</Button>
           </form>
-        </span>
+        </div>
       </header>
-      {count ? <p>{count} campaign(s).</p> : <p>No campaigns yet. Connect Gmail in Settings to get started.</p>}
+      <p className="text-sm">{count ? `${count} campaign(s).` : "No campaigns yet. Connect Gmail in Settings to get started."}</p>
     </main>
   );
 }

@@ -1,23 +1,14 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { RecipientsTab } from "./tabs/recipients-tab";
-import { ChatTab } from "./tabs/chat-tab";
-import { PreviewTab } from "./tabs/preview-tab";
-import { SendTab } from "./tabs/send-tab";
-import { StatsTab } from "./tabs/stats-tab";
+import { TabLoader, type Tab } from "./tabs/tab-loader";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-const TABS = {
-  recipients: RecipientsTab,
-  chat: ChatTab,
-  preview: PreviewTab,
-  send: SendTab,
-  stats: StatsTab,
-} as const;
-type Tab = keyof typeof TABS;
+const TAB_NAMES: Tab[] = ["recipients", "chat", "send", "tracking"];
 
+// Flow: add recipients -> describe the offer in chat (emails are written) -> send (now or scheduled) -> track.
 export default async function CampaignPage({
   params,
   searchParams,
@@ -27,7 +18,7 @@ export default async function CampaignPage({
 }) {
   const { id } = await params;
   const { tab: rawTab } = await searchParams;
-  const tab: Tab = rawTab && rawTab in TABS ? (rawTab as Tab) : "recipients";
+  const tab: Tab = TAB_NAMES.find((t) => t === rawTab) ?? "recipients";
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -36,24 +27,24 @@ export default async function CampaignPage({
   const { data: campaign } = await supabase.from("campaigns").select("id,name,status").eq("id", id).maybeSingle();
   if (!campaign) notFound();
 
-  const Active = TABS[tab];
   return (
-    <main style={{ maxWidth: 840, margin: "40px auto" }}>
-      <p><Link href="/campaigns">&larr; Campaigns</Link></p>
-      <h1 style={{ marginBottom: 4 }}>{campaign.name}</h1>
-      <p style={{ marginTop: 0, color: "#666" }}>Status: {campaign.status}</p>
-      <nav style={{ display: "flex", gap: 16, borderBottom: "1px solid #ddd", margin: "16px 0" }}>
-        {(Object.keys(TABS) as Tab[]).map((t) => (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <Link href="/campaigns" className="text-sm text-muted-foreground hover:underline">&larr; Campaigns</Link>
+      <h1 className="mt-2 text-2xl font-semibold">{campaign.name}</h1>
+      <p className="text-sm text-muted-foreground">Status: {campaign.status}</p>
+      <nav className="my-4 flex gap-5 border-b">
+        {TAB_NAMES.map((t) => (
           <Link
             key={t}
             href={`/campaigns/${id}?tab=${t}`}
-            style={{ padding: "6px 0", textTransform: "capitalize", fontWeight: t === tab ? 700 : 400, borderBottom: t === tab ? "2px solid #000" : "none" }}
+            aria-current={t === tab ? "page" : undefined}
+            className={cn("-mb-px border-b-2 py-1.5 text-sm capitalize", t === tab ? "border-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {t}
           </Link>
         ))}
       </nav>
-      <Active campaignId={id} />
+      <TabLoader tab={tab} campaignId={id} />
     </main>
   );
 }

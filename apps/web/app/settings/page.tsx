@@ -26,11 +26,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     .maybeSingle();
 
   return (
-    <main style={{ maxWidth: 720, margin: "40px auto" }}>
-      <p><Link href="/dashboard">← Dashboard</Link></p>
-      <h1>Settings</h1>
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <Link href="/dashboard" className="text-sm text-muted-foreground hover:underline">← Dashboard</Link>
+      <h1 className="mt-2 mb-4 text-2xl font-semibold">Settings</h1>
       {gmail && FLASH[gmail] && (
-        <p role="status">{FLASH[gmail]}{gmail === "error" && ref && /^[0-9a-f]{8}$/.test(ref) ? ` Reference: ${ref} (find it in logs/error.log).` : ""}</p>
+        <p role="status" className="mb-4 rounded-md border p-3 text-sm">{FLASH[gmail]}{gmail === "error" && ref && /^[0-9a-f]{8}$/.test(ref) ? ` Reference: ${ref} (find it in logs/error.log).` : ""}</p>
       )}
       <GmailPanel
         address={conn?.gmail_address ?? null}

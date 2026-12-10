@@ -80,3 +80,43 @@ describe("runCheckReplies", () => {
     expect(log).toEqual([]);
   });
 });
+
+// Reply tracking runs every minute: the fast path must only touch threads that received new mail.
+describe("fast path (recentInbound)", () => {
+  const threads = {
+    "t-1": [{ id: "r", from: "A <a@x.com>", snippet: "Sounds great" }],
+    "t-2": [{ id: "r2", from: "b@x.com", snippet: "hi" }],
+  };
+  const two = [sent("1", "a@x.com"), sent("2", "b@x.com")];
+
+  it("only reads threads that got new mail", async () => {
+    const read: string[] = [];
+    const { deps, log } = fake({ recipients: two, getThread: async (_u, t) => (read.push(t), threads[t as keyof typeof threads]), recentInbound: async () => new Set(["t-1"]) });
+    await runCheckReplies(deps);
+    expect(read).toEqual(["t-1"]);
+    expect(log).toEqual(["replied:a@x.com"]);
+  });
+  it("a full scan reads every thread and searches bounce notices", async () => {
+    const read: string[] = [];
+    let searched = 0;
+    const { deps } = fake({
+      recipients: two, fullScan: true, recentInbound: async () => new Set<string>(),
+      getThread: async (_u, t) => (read.push(t), [{ id: "m", from: "me@g.com", snippet: "" }]),
+      searchBounces: async () => (searched++, []),
+    });
+    await runCheckReplies(deps);
+    expect(read).toEqual(["t-1", "t-2"]);
+    expect(searched).toBe(1);
+  });
+  it("falls back to reading every thread when the inbound list fails", async () => {
+    const read: string[] = [];
+    const { deps } = fake({ recipients: two, getThread: async (_u, t) => (read.push(t), [{ id: "m", from: "me@g.com", snippet: "" }]), recentInbound: async () => { throw new Error("gmail_500"); } });
+    await runCheckReplies(deps);
+    expect(read).toEqual(["t-1", "t-2"]);
+  });
+  it("invalid_grant from the inbound list marks the connection broken", async () => {
+    const { deps, log } = fake({ recipients: two, recentInbound: async () => { throw new Error("invalid_grant"); } });
+    await runCheckReplies(deps);
+    expect(log).toEqual(["broken:u1"]);
+  });
+});

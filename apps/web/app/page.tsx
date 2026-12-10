@@ -11,11 +11,11 @@ export default async function Home() {
 
   const { data, error } = await supabase.from("templates").select("slug, description").eq("is_system", true);
   return (
-    <main style={{ maxWidth: 720, margin: "40px auto" }}>
-      <h1>MailPilot</h1>
-      <p><Link href="/login">Sign in with Google</Link></p>
-      <h2>Ready-made templates</h2>
-      {error ? <p>Error: {error.message}</p> : <ul>{data?.map((t) => <li key={t.slug}><b>{t.slug}</b> — {t.description}</li>)}</ul>}
+    <main className="mx-auto max-w-3xl space-y-4 px-4 py-10">
+      <h1 className="text-2xl font-semibold">MailPilot</h1>
+      <p><Link href="/login" className="underline underline-offset-4">Sign in with Google</Link></p>
+      <h2 className="text-lg font-semibold">Ready-made templates</h2>
+      {error ? <p className="text-sm text-destructive">Error: {error.message}</p> : <ul className="list-inside list-disc text-sm">{data?.map((t) => <li key={t.slug}><b>{t.slug}</b> — {t.description}</li>)}</ul>}
     </main>
   );
 }

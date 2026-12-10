@@ -10,6 +10,7 @@ export function apiMessage(j: unknown, fallback: string): string {
 export function reportClientError(kind: string, e: unknown, extra: { digest?: string } = {}) {
   try {
     const err = e as { message?: unknown; stack?: unknown } | undefined;
+    if (typeof err?.stack === "string" && /(chrome|moz|safari-web)-extension:\/\//.test(err.stack)) return; // browser extension noise, not our bug
     const body = JSON.stringify({
       kind, message: String(err?.message ?? e), stack: typeof err?.stack === "string" ? err.stack : undefined,
       url: window.location.pathname + window.location.search, ...extra,

@@ -1,6 +1,11 @@
 # runtime logs (logs/combined.log, logs/error.log)
 logs/
 
+# browser login state for e2e runs: never commit
+*login*.json
+storage_state*.json
+__pycache__/
+
 # deps / build
 node_modules
 .next

@@ -59,6 +59,19 @@ describe("computeSchedule", () => {
     const out = computeSchedule({ windowStart: "10:00", windowEnd: "18:00", timezone: "America/New_York", count: 3, dailyLimit: 1, now: new Date("2026-03-07T12:00:00Z"), rng: () => 0 });
     expect(out.map((d) => d.toISOString())).toEqual(["2026-03-07T15:00:00.000Z", "2026-03-08T14:00:00.000Z", "2026-03-09T14:00:00.000Z"]);
   });
+  it("gapSec sets the average gap with +-30% jitter", () => {
+    const now = new Date("2026-03-01T08:00:00Z");
+    const low = computeSchedule({ ...base, count: 2, dailyLimit: 50, now, rng: () => 0, gapSec: 300 });
+    const high = computeSchedule({ ...base, count: 2, dailyLimit: 50, now, rng: () => 0.9999, gapSec: 300 });
+    expect((low[1].getTime() - low[0].getTime()) / 1000).toBe(210);
+    expect((high[1].getTime() - high[0].getTime()) / 1000).toBe(390);
+  });
+  it("startAt delays the first email (scheduled campaign), but never starts in the past", () => {
+    const now = new Date("2026-03-01T08:00:00Z");
+    const later = new Date("2026-03-01T10:00:00Z");
+    expect(computeSchedule({ ...base, count: 1, dailyLimit: 10, now, rng: () => 0, startAt: later })[0]).toEqual(later);
+    expect(computeSchedule({ ...base, count: 1, dailyLimit: 10, now, rng: () => 0, startAt: new Date("2026-03-01T06:00:00Z") })[0]).toEqual(now);
+  });
   it("rejects an empty window", () => {
     expect(() => computeSchedule({ ...base, windowEnd: "10:00", count: 1, dailyLimit: 5, now: new Date(), rng: () => 0 })).toThrow();
   });

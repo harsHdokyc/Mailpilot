@@ -1,9 +1,10 @@
 // Called by Cron every 15 min (see 0002_cron.sql). Logic lives in _shared/check-replies-core.ts (unit-tested).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { refreshAccessToken } from "../_shared/gmail.ts";
-import { getThreadMessages, searchBounces } from "../_shared/gmail-read.ts";
+import { getThreadMessages, recentInboundThreadIds, searchBounces } from "../_shared/gmail-read.ts";
 import { runCheckReplies, type Deps } from "../_shared/check-replies-core.ts";
 import { classify, createLog, type Log } from "../_shared/log.ts";
+import { isServiceCaller } from "../_shared/auth.ts";
 
 const READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 
@@ -16,8 +17,13 @@ const env = (k: string) => {
 Deno.serve(async (req) => {
   const log = createLog("check-replies");
   // only Cron (which sends the service role key) may trigger a run; the public anon key must not
-  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) {
-    log("warn", "forbidden", { hasAuthHeader: req.headers.has("Authorization") }); // wrong or missing bearer: check the Vault service_role_key secret
+  if (!isServiceCaller(req.headers.get("Authorization"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
+    // Diagnostic only: length + first 3 chars (format marker like "eyJ" JWT or "sb_" new key), never the key.
+    const shape = (s: string) => ({ len: s.length, prefix: s.slice(0, 3) });
+    log("warn", "forbidden", {
+      got: shape((req.headers.get("Authorization") ?? "").replace(/^Bearer /, "")),
+      expected: shape(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""),
+    });
     return new Response("forbidden", { status: 403 });
   }
   try {
@@ -53,6 +59,9 @@ async function run(log: Log) {
 
   const deps: Deps = {
     log,
+    // Runs every minute: the cheap path only reads threads with new mail; every 15th minute does the full scan as a safety net.
+    recentInbound: async (userId) => recentInboundThreadIds(await accessToken(userId)),
+    fullScan: new Date().getUTCMinutes() % 15 === 0,
     async usersWithReadAccess() {
       const data = ok(await db.from("gmail_connections").select("user_id, gmail_address")
         .eq("status", "ok").contains("scopes", [READ_SCOPE]));

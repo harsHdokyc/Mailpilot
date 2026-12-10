@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { refreshAccessToken, sendMessage } from "../_shared/gmail.ts";
 import { runSender, type SenderDeps } from "../_shared/sender-core.ts";
 import { classify, createLog, type Log } from "../_shared/log.ts";
+import { isServiceCaller } from "../_shared/auth.ts";
 
 const env = (k: string) => {
   const v = Deno.env.get(k);
@@ -89,8 +90,13 @@ function buildDeps(log: Log): SenderDeps {
 Deno.serve(async (req) => {
   const log = createLog("sender");
   // only Cron (which sends the service role key) may trigger a run; the public anon key must not
-  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) {
-    log("warn", "forbidden", { hasAuthHeader: req.headers.has("Authorization") }); // wrong or missing bearer: check the Vault service_role_key secret
+  if (!isServiceCaller(req.headers.get("Authorization"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
+    // Diagnostic only: length + first 3 chars (format marker like "eyJ" JWT or "sb_" new key), never the key.
+    const shape = (s: string) => ({ len: s.length, prefix: s.slice(0, 3) });
+    log("warn", "forbidden", {
+      got: shape((req.headers.get("Authorization") ?? "").replace(/^Bearer /, "")),
+      expected: shape(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""),
+    });
     return new Response("forbidden", { status: 403 });
   }
   try {
