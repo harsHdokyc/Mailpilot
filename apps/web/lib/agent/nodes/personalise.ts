@@ -2,7 +2,7 @@ import { assignVariants, fillTemplate } from "@mailpilot/shared";
 import { NEUTRAL_LINE, PERSONALISE, RULES } from "../prompts";
 import { PersonaliseOut } from "../schemas";
 import type { AgentState, AgentUpdate, Deps, Item, RecipientRow } from "../state";
-import { loadCtx, templateBase } from "./fill_base";
+import { fillSender, loadCtx, templateBase } from "./fill_base";
 
 const BATCH = 20;
 const PARALLEL = 5;
@@ -33,10 +33,11 @@ export const personalise = (deps: Deps) => async (state: AgentState): Promise<Ag
       return b.map((r): Item => {
         const v = variants[r.id]!;
         const o = out.items.find((x) => x.recipientId === r.id);
-        const line = (o?.personalLine ?? "").replace(/\{\{[^}]*\}\}/g, "").trim() || NEUTRAL_LINE;
+        // The line sits right after the template's own greeting: drop a greeting the model added ("Hi Harsh, ..."), which would double it.
+        const line = (o?.personalLine ?? "").replace(/\{\{[^}]*\}\}/g, "").trim().replace(/^(?:hi|hello|hey|dear)\b[^,.!?\n]{0,40}[,.!]\s*/i, "").trim() || NEUTRAL_LINE;
         const vals = { first_name: r.first_name ?? "there", company: r.company ?? "your team", role: r.role ?? "your role", personal_line: line };
-        const subject = fillTemplate((o?.subject ?? "").trim() || base[v].subject, vals).slice(0, 60);
-        return { id: r.id, email: r.email, variant: v, subject, body: fillTemplate(base[v].body, vals), line,
+        const subject = fillSender(fillTemplate((o?.subject ?? "").trim() || base[v].subject, vals), {}, "subject").slice(0, 60);
+        return { id: r.id, email: r.email, variant: v, subject, body: fillSender(fillTemplate(base[v].body, vals), {}, "body"), line,
           first_name: r.first_name, company: r.company, issues: [] };
       });
     }));

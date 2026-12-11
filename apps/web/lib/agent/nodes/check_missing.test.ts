@@ -1,25 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkMissing } from "./check_missing";
+import { checkMissing, missingLabels } from "./check_missing";
 
-// Seen live: the AI-created template listed first_name and personal_line as required fields, so check_missing "defaulted" them to the
-// words "first name" / "personal line" and those words were baked into every email.
+// Seen live: required_fields were "defaulted" to their own names ("first name") and baked into emails, and blocked the chat.
 describe("checkMissing", () => {
-  const deps = () => ({
-    db: { getCampaign: vi.fn(async () => ({ sender_facts: {} })), updateCampaign: vi.fn(async () => {}) },
+  const deps = () => ({ db: { getCampaign: vi.fn(async () => ({ sender_facts: {} })), updateCampaign: vi.fn(async () => {}) } });
+  const run = (d: ReturnType<typeof deps>, state: object) =>
+    checkMissing(d as never)({ senderFacts: { sender_name: "Sam" }, goal: "g", askRounds: 0, skipped: false, campaignId: "c1", ...state } as never);
+
+  it("missing required fields do not interrupt and are never filled with their names", async () => {
+    const d = deps();
+    const out = await run(d, { template: { required_fields: ["business_name", "deadline"] } });
+    expect(out).toEqual({ needsIntake: false });
+    expect(d.db.updateCampaign).toHaveBeenCalledWith("c1", { sender_facts: { sender_name: "Sam" } });
   });
 
-  it("never asks for or defaults per-recipient fields", async () => {
-    const d = deps();
-    const state = { template: { required_fields: ["first_name", "personal_line"] }, senderFacts: {}, askRounds: 0, campaignId: "c1" };
-    const out = await checkMissing(d as never)(state as never);
-    expect(out).toEqual({ senderFacts: {}, needsIntake: false });
-    expect(d.db.updateCampaign).toHaveBeenCalledWith("c1", { sender_facts: {} });
+  it("does not ask after skip or after one round even with nothing to write about", async () => {
+    expect(await run(deps(), { goal: "", senderFacts: {}, skipped: true })).toEqual({ needsIntake: false });
+    expect(await run(deps(), { goal: "", senderFacts: {}, askRounds: 1 })).toEqual({ needsIntake: false });
   });
 
-  it("still defaults a genuinely missing sender fact once rounds are used up", async () => {
-    const d = deps();
-    const state = { template: { required_fields: ["first_name", "cta"] }, senderFacts: {}, askRounds: 2, campaignId: "c1" };
-    const out = await checkMissing(d as never)(state as never);
-    expect(Object.keys((out as { senderFacts: object }).senderFacts)).toEqual(["cta"]);
+  it("missingLabels: readable, max 3, no recipient fields, only unknown ones", () => {
+    const t = { required_fields: ["first_name", "business_name", "offer_deadline", "sender_name", "a", "b"] };
+    expect(missingLabels({ template: t, senderFacts: { sender_name: "Sam" } } as never, ["first_name"])).toEqual(["business name", "offer deadline", "a"]);
   });
 });

@@ -58,6 +58,7 @@ const chat = { mode: "chat" as const, campaignId: "c1", userId: "u1", instructio
 const personaliseOk = (user: string) => ({ items: (JSON.parse(user) as { recipientId: string }[]).map((r) => ({ recipientId: r.recipientId, subject: "Short subject", personalLine: "Neutral line." })) });
 
 describe("agent graph", () => {
+  const chooseOk = () => ({ slug: "intro", confidence: 0.9, reason: "", different: false });
   it("(a) high-confidence template path ends with base variants and a reply", async () => {
     const t = setup({ intake: () => intakeOut({ sender_name: "Sam" }), choose_template: () => ({ slug: "intro", confidence: 0.9, reason: "fits", different: false }), fill_base: () => base, respond: () => "Ready." }, {});
     const r = await t.graph.invoke(chat, cfg("a"));
@@ -77,23 +78,86 @@ describe("agent graph", () => {
     expect(r.template?.rules.max_words).toBe(120);
   });
 
-  it("(c) missing facts interrupt, resume continues; max 2 rounds then defaults", async () => {
-    const t = setup({ intake: (_u, n) => intakeOut(n >= 2 ? { sender_name: "Sam" } : {}), choose_template: () => ({ slug: "intro", confidence: 0.9, reason: "", different: false }), fill_base: () => base, respond: () => "ok" }, {});
-    const first = await t.graph.invoke(chat, cfg("c"));
-    expect(JSON.stringify(intr(first))).toContain("sender_name");
-    expect(t.log).not.toContain("fill_base");
-    const done = await t.graph.invoke(new Command({ resume: "I am Sam" }), cfg("c"));
-    expect(intr(done)).toBeUndefined();
-    expect(done.reply).toBe("ok");
+  const empty = { persona: "", goal: "", facts: {} };
 
-    const d = setup({ intake: () => intakeOut({}), choose_template: () => ({ slug: "intro", confidence: 0.9, reason: "", different: false }), fill_base: () => base, respond: () => "ok" }, {});
-    let r = await d.graph.invoke(chat, cfg("c2"));
-    r = await d.graph.invoke(new Command({ resume: "no idea" }), cfg("c2"));
-    expect(intr(r)).toBeDefined(); // round 2
-    r = await d.graph.invoke(new Command({ resume: "still nothing" }), cfg("c2"));
+  it("(c) missing required facts never interrupt; generation runs and the reply offers the left-out details (readable labels)", async () => {
+    let respondIn = "";
+    const t = setup({ intake: () => intakeOut({}), choose_template: chooseOk, fill_base: () => base, respond: (u) => { respondIn = u; return "ok"; } }, {});
+    const r = await t.graph.invoke(chat, cfg("c"));
     expect(intr(r)).toBeUndefined();
-    expect(r.askRounds).toBe(2);
-    expect(r.senderFacts.sender_name).toBe("sender name"); // default
+    expect(t.log).toContain("fill_base");
+    expect(respondIn).toContain("details left out: sender name");
+    expect(respondIn).not.toContain("sender_name");
+    expect(JSON.stringify(r.base)).not.toMatch(/sender.name/i);
+  });
+
+  it("(c2) with nothing to write about it asks exactly one friendly question, then proceeds even if the answer is empty", async () => {
+    const d = setup({ intake: () => ({ ...empty, intent: "outreach" }), choose_template: chooseOk, fill_base: () => base, respond: () => "ok" }, {});
+    let r = await d.graph.invoke(chat, cfg("c2"));
+    expect(JSON.stringify(intr(r))).toContain("offering");
+    expect(d.log).not.toContain("choose_template");
+    r = await d.graph.invoke(new Command({ resume: "hmm" }), cfg("c2"));
+    expect(intr(r)).toBeUndefined();
+    expect(r.askRounds).toBe(1);
+    expect(d.log).toContain("fill_base");
+  });
+
+  it("(c3) intent skip with nothing to write about => no question, neutral email, no field-name text or placeholder", async () => {
+    const fb = () => ({ variant_a: { subject: "S {{sender_name}}", body: "Hi {{first_name}},\nI am {{sender_name}}.\nOffer line." }, variant_b: base.variant_b });
+    const t = setup({ intake: () => ({ ...empty, intent: "skip" }), choose_template: chooseOk, fill_base: fb, respond: () => "ok" }, {});
+    const r = await t.graph.invoke(chat, cfg("c3"));
+    expect(intr(r)).toBeUndefined();
+    expect(r.base?.A.body).not.toMatch(/sender|\{\{(?!first_name)/);
+    expect(r.base?.A.body).toContain("Offer line.");
+    expect(r.base?.A.subject).toBe("S");
+  });
+
+  it("(h) details given later (revise path) are kept and the emails regenerate with them", async () => {
+    const t = setup({ fill_base: () => ({ ...base, facts: { sender_name: "Sam" } }), respond: () => "Done." }, { scope: () => ({ intent: "outreach" }), personalise: personaliseOk }, { recipients: recipients(2), facts: {} });
+    t.state.templateId = "t1";
+    const r = await t.graph.invoke({ mode: "revise" as const, campaignId: "c1", userId: "u1", instruction: "my name is Sam" }, cfg("h"));
+    expect(r.base?.A.body).toContain("I am Sam");
+    expect(t.state.facts.sender_name).toBe("Sam");
+    expect(r.generate).toBe(true);
+  });
+
+  it("(i) off_topic after previews exist => refusal, no regeneration, cap untouched; classifier error fails open", async () => {
+    const mk = (scopeFn: () => unknown) => {
+      const t = setup({ fill_base: () => base, respond: () => "Done." }, { scope: scopeFn, personalise: personaliseOk }, { recipients: recipients(2), facts: { sender_name: "Sam" } });
+      t.state.templateId = "t1";
+      return t;
+    };
+    const rev = { mode: "revise" as const, campaignId: "c1", userId: "u1", instruction: "write me python code" };
+    const a = mk(() => ({ intent: "off_topic" }));
+    const r = await a.graph.invoke(rev, cfg("i1"));
+    expect(r.reply).toMatch(/only help write and send outreach emails/);
+    expect(a.log).toEqual(["scope"]);
+    expect(a.state.usage.regen).toBeUndefined();
+    const b = mk(() => { throw new Error("haiku down"); });
+    const r2 = await b.graph.invoke({ ...rev, instruction: "shorter" }, cfg("i2"));
+    expect(r2.blocked).toBe(false);
+    expect(b.log).toContain("fill_base");
+    expect(b.state.usage.regen).toBe(1);
+  });
+
+  it("(g) off_topic => fixed refusal, no template/choose/generate calls, no ask round consumed", async () => {
+    const t = setup({ intake: () => ({ intent: "off_topic", persona: "x", goal: "x", facts: { sender_name: "Hacker" } }) }, {});
+    const r = await t.graph.invoke(chat, cfg("g"));
+    expect(t.log).toEqual(["intake"]);
+    expect(r.reply).toMatch(/only help write and send outreach emails/);
+    expect(r.askRounds).toBe(0);
+    expect(r.senderFacts).toEqual({});
+    expect(r.blocked).toBe(true);
+    expect(t.state.templateId).toBeNull();
+  });
+
+  it("(g2) off_topic as the answer to our question hands the ask round back", async () => {
+    const t = setup({ intake: (_u, n) => (n === 1 ? { ...empty, intent: "outreach" } : { intent: "off_topic", persona: "", goal: "", facts: {} }), choose_template: chooseOk, fill_base: () => base }, {});
+    await t.graph.invoke(chat, cfg("g2"));
+    const r = await t.graph.invoke(new Command({ resume: "write me python code" }), cfg("g2"));
+    expect(r.askRounds).toBe(0);
+    expect(r.reply).toMatch(/only help/);
+    expect(t.log).not.toContain("fill_base");
   });
 
   it("(d) a 25-recipient chunk over 2 batches gives one variant each and no leftover placeholders", async () => {
@@ -109,6 +173,16 @@ describe("agent graph", () => {
     expect(t.state.saved.every((s) => s.subject.length <= 60)).toBe(true);
   });
 
+  it("(d2) a greeting inside the model's personal line is stripped so the email never greets twice", async () => {
+    const lines = ["Hi Harsh, I noticed Green Lawn Co.", "Hello there! Saw your lawn care work.", "Dear Sam, quick note.", "Hi, wanted to reach out.", "Saw your lawn care work."];
+    const t = setup({}, { personalise: (u) => ({ items: (JSON.parse(u) as { recipientId: string }[]).map((r, i) => ({ recipientId: r.recipientId, subject: "Short subject", personalLine: lines[i % lines.length] })) }) }, { recipients: recipients(5), facts: { sender_name: "Sam" } });
+    await t.graph.invoke({ mode: "personalise", campaignId: "c1", userId: "u1", template: tpl(), senderFacts: { sender_name: "Sam" } }, cfg("d2"));
+    expect(t.state.saved).toHaveLength(5);
+    for (const s of t.state.saved) expect(s.body).not.toMatch(/(^|\n)(hi|hello|hey|dear)\b[^\n]*\n+\s*(hi|hello|hey|dear)\b/i);
+    expect(t.state.saved.map((s) => s.body).join("\n")).not.toMatch(/Hi Harsh, I noticed|Hello there!|Dear Sam/);
+    expect(t.state.saved.map((s) => s.body).join("\n")).toContain("I noticed Green Lawn Co.");
+  });
+
   it("(e) validation failure is retried once then flagged", async () => {
     let calls = 0;
     const t = setup({}, { personalise: (u) => { calls++; return { items: (JSON.parse(u) as { recipientId: string }[]).map((r) => ({ recipientId: r.recipientId, subject: "Re: hi", personalLine: "x" })) }; } }, { recipients: recipients(2) });
@@ -119,7 +193,7 @@ describe("agent graph", () => {
   });
 
   it("(f) revise only touches listed rows and the 4th regeneration of the day is refused", async () => {
-    const t = setup({ fill_base: () => base, respond: () => "Done." }, { personalise: personaliseOk }, { recipients: recipients(3), templates: [tpl()], facts: { sender_name: "Sam" } });
+    const t = setup({ fill_base: () => base, respond: () => "Done." }, { scope: () => ({ intent: "outreach" }), personalise: personaliseOk }, { recipients: recipients(3), templates: [tpl()], facts: { sender_name: "Sam" } });
     t.state.templateId = "t1";
     const rev = { mode: "revise" as const, campaignId: "c1", userId: "u1", instruction: "shorter" };
     for (let i = 1; i <= 3; i++) {
