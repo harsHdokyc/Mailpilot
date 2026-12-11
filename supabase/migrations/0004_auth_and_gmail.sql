@@ -11,6 +11,7 @@ end $$;
 
 revoke all on function handle_new_user() from public, anon, authenticated;
 
+drop trigger if exists on_auth_user_created on auth.users; -- idempotent: this migration was first applied by hand
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function handle_new_user();

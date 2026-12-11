@@ -9,13 +9,15 @@ export const qk = {
   chat: (id: string) => ["campaign", id, "chat"] as const,
   sendReady: (id: string) => ["campaign", id, "send-ready"] as const,
   status: (id: string) => ["campaign", id, "status"] as const,
+  held: (id: string) => ["campaign", id, "held"] as const,
+  gmailOk: ["gmail", "send-ok"] as const,
   blockList: ["block-list"] as const,
   timezone: ["profile", "timezone"] as const,
 };
 
 export type RecipientRow = { id: string; email: string; first_name: string | null; company: string | null; status: string; attempts: number | null };
 export type TrackingMsg = { direction: string; created_at: string };
-export type TrackingRow = { id: string; email: string; subject: string | null; body: string | null; status: string; issues: string[] | null; send_after: string | null; messages: TrackingMsg[] };
+export type TrackingRow = { id: string; email: string; first_name: string | null; company: string | null; variant: "A" | "B" | null; subject: string | null; body: string | null; status: string; issues: string[] | null; send_after: string | null; messages: TrackingMsg[] };
 export type StatsRow = { variant: "A" | "B" | null; sent: number; replied: number; bounced: number };
 export type ChatMsg = { role: "user" | "assistant"; content: string };
 
@@ -43,7 +45,7 @@ export const trackingOptions = (id: string) =>
   queryOptions({
     queryKey: qk.tracking(id),
     queryFn: async () =>
-      must(await db().from("recipients").select("id,email,subject,body,status,issues,send_after,messages(direction,created_at)").eq("campaign_id", id).order("email")) as unknown as TrackingRow[],
+      must(await db().from("recipients").select("id,email,first_name,company,variant,subject,body,status,issues,send_after,messages(direction,created_at)").eq("campaign_id", id).order("email")) as unknown as TrackingRow[],
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
   });
@@ -103,4 +105,29 @@ export const timezoneOptions = () =>
       return p?.timezone ?? "Asia/Kolkata";
     },
     staleTime: Infinity,
+  });
+
+// Pending emails that currently carry quality issues. The approve route re-validates, so this is "currently held", not final.
+export const heldOptions = (id: string) =>
+  queryOptions({
+    queryKey: qk.held(id),
+    queryFn: async () => {
+      const { data, error } = await db().from("recipients").select("issues").eq("campaign_id", id).eq("status", "pending");
+      if (error) throw new Error(error.message);
+      return (data ?? []).filter((r: { issues: string[] | null }) => !!r.issues?.length).length;
+    },
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+  });
+
+// Same condition the approve route enforces: a Gmail connection with status ok.
+export const gmailOkOptions = () =>
+  queryOptions({
+    queryKey: qk.gmailOk,
+    queryFn: async () => {
+      const { data, error } = await db().from("gmail_connections").select("status").maybeSingle();
+      if (error) throw new Error(error.message);
+      return data?.status === "ok";
+    },
+    staleTime: 30_000,
   });

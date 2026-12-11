@@ -21,13 +21,19 @@ function wrap(model: string, maxTokens: number): LLM {
   const m = (system: string, user: string) => [{ role: "system", content: system }, { role: "user", content: user }];
   return {
     async structured<T>(schema: z.ZodType<T>, system: string, user: string, tag: string) {
-      const t0 = Date.now();
-      // ponytail: cast, langchain's generic types are too deep for tsc here
-      const r = (await (chat as any).withStructuredOutput(schema, { includeRaw: true }).invoke(m(system, user)).catch((e: unknown) => failed(e, tag, model, Date.now() - t0))) as {
-        raw: { usage_metadata?: Usage }; parsed: T;
-      };
-      logUsage(tag, model, r.raw?.usage_metadata, Date.now() - t0);
-      return r.parsed;
+      // includeRaw makes langchain return `parsed: null` (instead of throwing) when the reply does not match the schema; callers
+      // dereference the result, so retry once (usually transient) and then fail with a clear, named error rather than a null crash later.
+      for (let attempt = 1; ; attempt++) {
+        const t0 = Date.now();
+        // ponytail: cast, langchain's generic types are too deep for tsc here
+        const r = (await (chat as any).withStructuredOutput(schema, { includeRaw: true }).invoke(m(system, user)).catch((e: unknown) => failed(e, tag, model, Date.now() - t0))) as {
+          raw: { usage_metadata?: Usage }; parsed: T | null;
+        };
+        logUsage(tag, model, r.raw?.usage_metadata, Date.now() - t0);
+        if (r.parsed != null) return r.parsed;
+        log.warn("structured.empty", { node: tag, model, attempt });
+        if (attempt >= 2) throw new Error(`model returned no valid structured output (${tag})`);
+      }
     },
     async text(system: string, user: string, tag: string, config?: unknown) {
       const t0 = Date.now();

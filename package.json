@@ -9,6 +9,8 @@
     "typecheck": "pnpm -r typecheck",
     "logs": "node scripts/logs.mjs",
     "logs:errors": "node scripts/logs.mjs --errors",
-    "logs:follow": "node scripts/logs.mjs --follow"
+    "logs:follow": "node scripts/logs.mjs --follow",
+    "e2e": "python scripts/e2e/run_all.py",
+    "e2e:fast": "python scripts/e2e/run_all.py --fast"
   }
 }
