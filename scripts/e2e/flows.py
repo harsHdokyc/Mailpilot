@@ -237,6 +237,10 @@ def full_send(page, h: H):
     page.goto(f"{BASE}/campaigns/{cid}?tab=send")
     send = page.get_by_role("button", name=re.compile(r"Hold to send"))  # hold-to-send: press and hold about 1 s
     send.wait_for()
+    for _ in range(60):  # the button stays disabled until the 'ready' count has loaded (slower on production): hold only when enabled
+        if send.is_enabled():
+            break
+        page.wait_for_timeout(500)
     sb = send.bounding_box()
     page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
     page.mouse.down()
@@ -373,7 +377,7 @@ def holds(page, h: H):
     page.emulate_media(reduced_motion="reduce")
     page.goto(f"{BASE}/campaigns/{target}?tab=send", wait_until="domcontentloaded")
     page.wait_for_timeout(3500)
-    hint = "Press, then confirm" in page.locator("main").inner_text()
+    hint = "press, then confirm" in page.locator("main").inner_text().lower()  # the hint is styled uppercase on screen
     page.get_by_role("button", name=re.compile(r"Hold to send")).first.click()  # first step only, never the Confirm
     page.wait_for_timeout(400)
     confirm = page.get_by_role("button", name=re.compile(r"Confirm")).count() > 0

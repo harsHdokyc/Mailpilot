@@ -21,7 +21,7 @@ def sign_in_with_google(page, base: str, email: str) -> None:
     for _ in range(12):
         page.wait_for_timeout(1500)
         host = page.url.split("/")[2] if "//" in page.url else ""
-        if host.startswith("localhost") and "/login" not in page.url:
+        if host == base.split("//")[-1] and "/login" not in page.url:  # back on the app (localhost:3000 or the production domain)
             return
         if "accounts.google.com" in host:
             acct = page.locator(f'[data-identifier="{email}"], [data-email="{email}"]').first

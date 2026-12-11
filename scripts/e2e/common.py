@@ -9,7 +9,11 @@ import urllib.request
 
 from login_context import logged_in_context, sign_in_with_google
 
-BASE = "http://localhost:3000"
+# Page text contains characters such as "→"; a Windows console/pipe defaults to cp1252 and would crash while printing it.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+BASE = os.environ.get("E2E_BASE", "http://localhost:3000").rstrip("/")  # set E2E_BASE=https://mailpilot-zeta.vercel.app to test production
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))  # F:/code/Mailfly
 REPORTS = os.path.join(ROOT, "Docs", "reports", "e2e")
 TODAY = dt.date.today().isoformat()
