@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { recentOptions, shellOptions } from "@/lib/page-queries";
+import { LogoMark } from "@/components/brand/logo";
 import { CommandMenu } from "./command-menu";
 import { NavPill } from "./nav-pill";
 import { ThemeToggle } from "./theme-toggle";
@@ -19,7 +20,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     <>
       <header className="sticky top-0 z-10 flex items-center gap-10 border-b border-border bg-background/90 px-10 py-4 backdrop-blur max-md:gap-2 max-md:px-3">
         <Link href="/dashboard" className="flex items-center gap-2.5 font-serif text-[26px] leading-none tracking-tight">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="size-[22px]" aria-hidden><path d="M3 11.5 21 3l-5.5 18-4-7.5z" /><path d="M11.5 13.5 21 3" stroke="var(--signal)" /></svg>
+          <LogoMark className="size-[22px]" />
           <span className="max-md:hidden">MailPilot</span>
         </Link>
         <NavPill />

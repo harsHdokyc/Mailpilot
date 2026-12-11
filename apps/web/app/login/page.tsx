@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { LogoMark } from "@/components/brand/logo";
 
 const REPLIES = [
   { who: "Priya · 12:31", text: "Yes, send me the demo link.", cls: "-rotate-[8deg] left-0 top-[70px] bg-nude" },
@@ -33,7 +34,7 @@ export default function Login() {
     <main className="grid min-h-screen lg:grid-cols-[1.25fr_1fr]">
       <section className="relative flex flex-col justify-between gap-10 overflow-hidden bg-foreground px-6 py-8 text-background dark:bg-card dark:text-foreground lg:px-16 lg:py-11">
         <span className="relative z-10 flex items-center gap-2.5 font-serif text-[26px] leading-none tracking-tight">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="size-6" aria-hidden><path d="M3 11.5 21 3l-5.5 18-4-7.5z" /><path d="M11.5 13.5 21 3" stroke="var(--signal)" /></svg>
+          <LogoMark className="size-6" />
           MailPilot
         </span>
         <h1 className="relative z-10 max-w-[760px] font-serif text-[clamp(52px,8vw,104px)] leading-[0.98] tracking-[-0.035em]">
