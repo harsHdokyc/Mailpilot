@@ -1,5 +1,17 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { useFormStatus } from "react-dom";
+import { Spinner } from "@/components/ui/button";
+
+// Must be a child of the <form> for useFormStatus. A disabled submit button also blocks Enter from submitting twice.
+function Submit() {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" disabled={pending} aria-busy={pending || undefined} className="inline-flex items-center gap-2.5 self-center rounded-full bg-foreground px-[18px] py-2.5 text-sm font-medium text-background disabled:cursor-wait disabled:opacity-80">
+      {pending ? <><Spinner />Creating…</> : <>New campaign <span className="text-signal">→</span></>}
+    </button>
+  );
+}
 
 /** "Start a new one:" typed line. Enter submits; the top-bar menu links to /campaigns#new, which focuses the field. */
 export function NewCampaignForm({ action }: { action: (formData: FormData) => void | Promise<void> }) {
@@ -23,7 +35,7 @@ export function NewCampaignForm({ action }: { action: (formData: FormData) => vo
         placeholder="Mumbai dentists: clinic booking"
         className="min-w-0 flex-1 basis-60 bg-transparent font-serif text-[clamp(28px,3.5vw,40px)] italic leading-none caret-signal outline-none placeholder:text-ink3/60 focus-visible:outline-none"
       />
-      <button type="submit" className="inline-flex items-center gap-2.5 self-center rounded-full bg-foreground px-[18px] py-2.5 text-sm font-medium text-background">New campaign <span className="text-signal">→</span></button>
+      <Submit />
     </form>
   );
 }

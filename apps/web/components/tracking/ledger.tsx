@@ -32,7 +32,7 @@ export function describe(r: TrackingRow): Look {
   }
 }
 
-function Row({ r, onDelete, deleting }: { r: TrackingRow; onDelete: (id: string) => void; deleting: boolean }) {
+function Row({ r, onDelete, deleting }: { r: TrackingRow; onDelete: (id: string) => void; deleting: string | null }) {
   const [open, setOpen] = useState(false);
   const d = describe(r);
   const attn = isAttention(r);
@@ -61,7 +61,7 @@ function Row({ r, onDelete, deleting }: { r: TrackingRow; onDelete: (id: string)
           <span className="max-lg:hidden font-mono text-xs text-ink2">{d.time}</span>
         </button>
         {r.status === "pending" && (
-          <Button type="button" size="sm" variant="ghost" className="self-center text-signal hover:text-signal" onClick={() => onDelete(r.id)} disabled={deleting} aria-label={`Delete ${r.email}`}>Delete</Button>
+          <Button type="button" size="sm" variant="ghost" className="self-center text-signal hover:text-signal" onClick={() => onDelete(r.id)} loading={deleting === r.id} disabled={deleting !== null} aria-label={`Delete ${r.email}`}>{deleting === r.id ? "Deleting…" : "Delete"}</Button>
         )}
       </div>
       {canOpen && (
@@ -78,6 +78,6 @@ function Row({ r, onDelete, deleting }: { r: TrackingRow; onDelete: (id: string)
   );
 }
 
-export function Ledger({ rows, onDelete, deleting }: { rows: TrackingRow[]; onDelete: (id: string) => void; deleting: boolean }) {
+export function Ledger({ rows, onDelete, deleting }: { rows: TrackingRow[]; onDelete: (id: string) => void; deleting: string | null }) {
   return <ul className="border-t border-foreground">{rows.map((r) => <Row key={r.id} r={r} onDelete={onDelete} deleting={deleting} />)}</ul>;
 }

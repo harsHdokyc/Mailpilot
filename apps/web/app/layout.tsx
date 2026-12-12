@@ -15,11 +15,11 @@ export const metadata: Metadata = {
 };
 // Browser chrome follows the app's paper / obsidian surfaces.
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#F3F0E9" }, { media: "(prefers-color-scheme: dark)", color: "#101010" }],
+  themeColor: "#F3F0E9",
 };
 
-// Runs before paint so a dark-theme user never sees a light flash. Default is the OS setting.
-const themeScript = `try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;
+// Runs before paint so a dark-theme user never sees a light flash. Default is light; dark only after the user picks it with the toggle.
+const themeScript = `try{if(localStorage.getItem('theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

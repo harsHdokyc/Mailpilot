@@ -1,11 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/button";
 
 const READ = "https://www.googleapis.com/auth/gmail.readonly";
-const pill = "rounded-full border px-5 py-2 text-sm font-medium transition-colors disabled:opacity-50";
+const pill = "inline-flex items-center justify-center gap-2 rounded-full border px-5 py-2 text-sm font-medium transition-colors disabled:opacity-50 aria-busy:disabled:cursor-wait aria-busy:disabled:opacity-80";
 
 function Perm({ title, tag, tagClass, children, switchEl }: { title: string; tag: string; tagClass?: string; children: React.ReactNode; switchEl: React.ReactNode }) {
   return (
@@ -40,7 +41,14 @@ export function GmailPanel({ address, scopes, broken, connectedOn }: { address: 
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const canRead = scopes.includes(READ);
-  const connect = (withRead: boolean) => { window.location.href = `/api/gmail/connect?scopes=${withRead ? "send,read" : "send"}`; };
+  const [connecting, setConnecting] = useState(false);
+  const connect = (withRead: boolean) => { setConnecting(true); window.location.href = `/api/gmail/connect?scopes=${withRead ? "send,read" : "send"}`; };
+  // Back button from Google restores this page from cache with connecting still set.
+  useEffect(() => {
+    const reset = (e: PageTransitionEvent) => { if (e.persisted) setConnecting(false); };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   // Connection data comes from the server page (router.refresh() reloads it), so these are plain mutations, not queries.
   const call = useMutation({
@@ -53,7 +61,8 @@ export function GmailPanel({ address, scopes, broken, connectedOn }: { address: 
     onSuccess: (_m, v) => { if (v.method === "DELETE") { setConfirming(false); router.refresh(); } },
   });
   const msg = call.error?.message ?? call.data;
-  const busy = call.isPending;
+  const busy = call.isPending || connecting;
+  const running = call.isPending ? call.variables?.label : undefined; // which action is in flight
 
   return (
     <section id="gmail" className="scroll-mt-28">
@@ -64,13 +73,13 @@ export function GmailPanel({ address, scopes, broken, connectedOn }: { address: 
           <div className="mt-2 font-mono text-xs text-ink3">{address ? `Tokens are stored encrypted${connectedOn ? ` · connected ${connectedOn}` : ""}` : "Connect Gmail to start sending."}</div>
           {broken && <div className="mt-2 text-sm text-destructive">Access was revoked at Google. Reconnect to keep sending.</div>}
         </div>
-        <button type="button" onClick={() => connect(canRead)} disabled={busy} className={cn(pill, "border-foreground hover:bg-foreground hover:text-background")}>{address ? "Reconnect" : "Connect Gmail"}</button>
+        <button type="button" onClick={() => connect(canRead)} disabled={busy} aria-busy={connecting || undefined} className={cn(pill, "border-foreground hover:bg-foreground hover:text-background")}>{connecting ? <><Spinner />Opening Google…</> : address ? "Reconnect" : "Connect Gmail"}</button>
       </div>
 
       <Perm title="Send emails" tag="Required" tagClass="!text-signal" switchEl={<Switch on label="Send emails (required, always on)" disabled dim="opacity-55" />}>
         Lets MailPilot send the campaign from your Gmail, one at a time, at the pace you set.
       </Perm>
-      <Perm title="Read replies" tag="Optional" switchEl={<Switch on={canRead} label="Read replies" disabled={canRead} onClick={() => connect(true)} />}>
+      <Perm title="Read replies" tag="Optional" switchEl={<Switch on={canRead} label="Read replies" disabled={canRead || busy} onClick={() => connect(true)} />}>
         Lets MailPilot see replies in the same thread, so follow-ups stop and your reply numbers are real. Without it, Tracking shows “Connect read access to track replies”.
         {canRead ? <span className="mt-1 block font-mono text-xs text-ink3">Disconnect to remove it.</span> : <span className="mt-1 block font-mono text-xs text-ink3">Turning it on sends you to Google to approve.</span>}
       </Perm>
@@ -88,7 +97,7 @@ export function GmailPanel({ address, scopes, broken, connectedOn }: { address: 
             {confirming ? (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm disconnect">
                 <span className="text-sm">Disconnect {address}?</span>
-                <button type="button" disabled={busy} onClick={() => call.mutate({ label: "Disconnect", url: "/api/gmail", method: "DELETE" })} className={cn(pill, "border-signal bg-signal text-background")}>Yes, disconnect</button>
+                <button type="button" disabled={busy} onClick={() => call.mutate({ label: "Disconnect", url: "/api/gmail", method: "DELETE" })} aria-busy={running === "Disconnect" || undefined} className={cn(pill, "border-signal bg-signal text-background")}>{running === "Disconnect" ? <><Spinner />Disconnecting…</> : "Yes, disconnect"}</button>
                 <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={cn(pill, "border-border hover:border-foreground")}>Cancel</button>
               </div>
             ) : (
@@ -96,7 +105,7 @@ export function GmailPanel({ address, scopes, broken, connectedOn }: { address: 
             )}
           </div>
           <div className="mt-6">
-            <button type="button" disabled={busy} onClick={() => call.mutate({ label: "Test email", url: "/api/gmail/test", method: "POST" })} className={cn(pill, "border-border hover:border-foreground")}>Send test email to myself</button>
+            <button type="button" disabled={busy} onClick={() => call.mutate({ label: "Test email", url: "/api/gmail/test", method: "POST" })} aria-busy={running === "Test email" || undefined} className={cn(pill, "border-border hover:border-foreground")}>{running === "Test email" ? <><Spinner />Sending…</> : "Send test email to myself"}</button>
           </div>
         </div>
       )}

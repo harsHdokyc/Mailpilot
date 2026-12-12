@@ -53,7 +53,10 @@ export function Landing() {
       const pre = q(".pre");
       if ((ctx.conditions as { reduce: boolean }).reduce) {
         pre.style.display = "none"; // static page: nothing animates, nothing is hidden
-        return;
+        const plain = q("#hold2");
+        const toLogin = () => router.push("/login");
+        plain.addEventListener("click", toLogin); // no hold gesture without motion: a plain click goes straight there
+        return () => plain.removeEventListener("click", toLogin);
       }
 
       const prevRestore = history.scrollRestoration;
@@ -354,36 +357,50 @@ export function Landing() {
         });
       });
 
-      // ---- finale: a sky of paper planes and the real hold-to-take-off button
-      const sky = q("#sky");
-      sky.innerHTML = "";
-      for (let i = 0; i < 14; i++) {
-        const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        s.setAttribute("viewBox", "0 0 24 24");
-        s.innerHTML = `<path d="${PLANE}" fill="currentColor"/>`;
-        s.style.cssText = `position:absolute;left:${R(2, 96)}%;top:${R(4, 92)}%;width:${R(14, 44)}px;color:${i % 3 ? "#F3F0E9" : "#E8441E"};opacity:${R(0.12, 0.6)}`;
-        sky.append(s);
-        gsap.to(s, { x: R(-140, 140), y: R(-100, 100), rotation: R(-70, 70), duration: R(4, 9), ease: "sine.inOut", repeat: -1, yoyo: true });
-      }
+      // ---- finale: hold to board. One plane rides the runway as you hold; let go early and it taxis back.
       const go = q("#hold2");
-      const r2 = go.querySelector("circle")!;
-      const fly = go.querySelector(".fly")!;
-      const lab = go.querySelector("b")!;
-      let goTween: gsap.core.Tween | undefined;
+      const fill = q("#hold2 .fill");
+      const lab = q("#hold2 b");
+      const jet = q(".jetp");
+      const trace = q(".trace");
+      const glow = q(".finale .glow");
+      const run = q(".rwy-line");
+      const rl = q(".rwy-line .rl");
+      const lines = qa("#finale h2 .ln > span");
+      gsap.set(lines, { yPercent: 110 });
+      gsap.set([".finale .gate", ".finale .cta-row", ".finale .sub"], { autoAlpha: 0, y: 16 });
+      gsap.set(rl, { scaleX: 0 });
+      gsap.timeline({ scrollTrigger: { trigger: "#finale", start: "top 60%", once: true } })
+        .to(".finale .gate", { autoAlpha: 1, y: 0, duration: 0.8 })
+        .to(lines, { yPercent: 0, duration: 1.2, stagger: 0.12, ease: "expo.out" }, "<0.1")
+        .to(rl, { scaleX: 1, duration: 1.4, ease: "power3.inOut" }, "-=0.8")
+        .to([".finale .cta-row", ".finale .sub"], { autoAlpha: 1, y: 0, duration: 0.8, stagger: 0.1 }, "-=0.6");
+      gsap.to(glow, { scale: 1.08, duration: 5, ease: "sine.inOut", repeat: -1, yoyo: true });
+
+      const prog = { v: 0 };
       let launched = false;
+      let holdTween: gsap.core.Tween | undefined;
+      const travel = () => run.clientWidth - jet.offsetWidth;
+      const render = () => {
+        fill.style.transform = `scaleX(${prog.v})`;
+        trace.style.transform = `scaleX(${prog.v})`;
+        gsap.set(jet, { x: prog.v * travel() });
+        glow.style.opacity = String(0.35 + prog.v * 0.55);
+      };
+      render();
       const takeoff = () => {
         launched = true;
-        lab.textContent = "Cleared.";
+        lab.textContent = "Cleared for takeoff";
         gsap.timeline()
-          .to(fly, { x: window.innerWidth * 0.6, y: -window.innerHeight * 0.5, rotation: 12, scale: 0.5, duration: 1.1, ease: "power2.in" })
-          .add(() => router.push("/login"), "-=.2");
+          .to(jet, { x: travel() + 160, y: -120, rotation: -16, opacity: 0, duration: 1.1, ease: "power2.in" })
+          .add(() => router.push("/login"), "-=0.35");
       };
       const goDown = () => {
         if (launched) return;
-        goTween = gsap.to(r2, { strokeDashoffset: 0, duration: 1.6, ease: "none", overwrite: true, onComplete: takeoff });
+        holdTween = gsap.to(prog, { v: 1, duration: 1.6, ease: "none", onUpdate: render, onComplete: takeoff });
       };
       const goUp = () => {
-        if (!launched && goTween && goTween.progress() < 1) gsap.to(r2, { strokeDashoffset: 691, duration: 0.5, overwrite: true });
+        if (!launched && holdTween && holdTween.progress() < 1) gsap.to(prog, { v: 0, duration: 0.7, ease: "power3.out", overwrite: true, onUpdate: render });
       };
       const goKeyDown = (e: KeyboardEvent) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); goDown(); } };
       const goKeyUp = (e: KeyboardEvent) => { if (e.key === " " || e.key === "Enter") goUp(); };
@@ -511,18 +528,8 @@ export function Landing() {
           <div className="fl" data-speed=".5" data-r="12" style={{ right: "7%", top: "8%" }} aria-hidden="true">
             <div className="in stamp"><div className="f"><Plane /><small>AIR MAIL</small></div></div>
           </div>
-          <div className="fl" data-speed=".3" data-r="-8" style={{ right: "2%", bottom: "-4%" }} aria-hidden="true">
+          <div className="fl" data-speed=".3" data-r="-8" style={{ right: "1%", bottom: "-16%" }} aria-hidden="true">
             <div className="in env"><div className="p"><small>TO</small><i>Mei Lin</i><i>Plume, London</i></div></div>
-          </div>
-          <div className="fl" data-speed=".7" data-r="0" style={{ left: "48%", bottom: "3%" }} aria-hidden="true">
-            <div className="in mark">
-              <svg viewBox="0 0 132 132">
-                <defs><path id="cc2" d="M66 66m-50 0a50 50 0 1 1 100 0a50 50 0 1 1-100 0" /></defs>
-                <circle cx="66" cy="66" r="62" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                <g className="spin"><text><textPath href="#cc2">CHECKED · PERSONAL · SPACED · HELD · </textPath></text></g>
-                <text className="mid" x="66" y="74" textAnchor="middle">ok</text>
-              </svg>
-            </div>
           </div>
           <p className="mf" id="mfText">
             Most cold email is spray and pray <span className="chip a"><Plane />SENT</span>. MailPilot is a pilot. It checks the list, writes for every person, spaces each send, then waits <span className="chip b"><i />HOLD</span> for your hand.
@@ -590,18 +597,20 @@ export function Landing() {
         </section>
 
         <section className="finale" id="finale">
-          <div id="sky" aria-hidden="true" />
-          <div className="c">
-            <div className="eyebrow">Last call</div>
-            <h2>Ready when <em>you are.</em></h2>
-            <button type="button" className="hold big" id="hold2" aria-label="Press and hold to take off and sign in">
-              <svg className="rg" viewBox="0 0 202 202" aria-hidden="true"><circle cx="101" cy="101" r="100" /></svg>
-              <i className="fly"><Plane /></i>
-              <b>Hold to<br />take off</b>
+          <div className="glow" aria-hidden="true" />
+          <div className="gate eyebrow"><span>Last call</span><span className="live"><i />Gate 04 · now boarding</span></div>
+          <h2 aria-label="Ready when you are.">
+            <span className="ln"><span>Ready when</span></span>
+            <span className="ln"><span><em>you are.</em></span></span>
+          </h2>
+          <div className="rwy-line" aria-hidden="true"><i className="rl" /><i className="trace" /><span className="jetp"><Plane /></span></div>
+          <div className="cta-row">
+            <button type="button" className="boarding" id="hold2" aria-label="Press and hold to take off and sign in">
+              <span className="fill" aria-hidden="true" /><b>Hold to take off</b><small>1.6 s</small>
             </button>
-            <div className="eyebrow sub">Connect Gmail · brief it · hold to send</div>
             <Link className="skip" href="/login">or just sign in</Link>
           </div>
+          <p className="eyebrow sub">Connect Gmail · brief it · hold to send</p>
         </section>
       </div>
 

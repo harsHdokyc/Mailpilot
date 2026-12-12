@@ -80,7 +80,7 @@ export function RecipientsTab({ campaignId }: { campaignId: string }) {
           <Textarea value={text} onChange={(e) => { setText(e.target.value); setResult(null); }} rows={7} aria-label="Recipients" placeholder="ana@cafe.in, ben@bistro.in&#10;or a CSV: email,first_name,company" className="min-h-40 resize-y border-0 bg-transparent dark:bg-transparent font-mono text-sm shadow-none focus-visible:ring-0" />
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-border pt-3">
             <Input type="file" accept=".csv,text/csv,.txt" onChange={onFile} aria-label="CSV file" className="max-w-xs" />
-            <Button type="button" variant="outline" className={`${pill} ml-auto h-auto`} onClick={() => check.mutate()} disabled={busy || !text.trim() || full}>Check</Button>
+            <Button type="button" variant="outline" className={`${pill} ml-auto h-auto`} onClick={() => check.mutate()} loading={check.isPending} disabled={busy || !text.trim() || full}>{check.isPending ? "Checking…" : "Check"}</Button>
           </div>
         </div>
         {full && <p className="mt-3 text-sm">This campaign already has {MAX} recipients.</p>}
@@ -93,8 +93,8 @@ export function RecipientsTab({ campaignId }: { campaignId: string }) {
               ))}
               {result.invalid.length > 0 && <dd className="col-span-full -mt-1 font-mono text-xs text-ink3 [overflow-wrap:anywhere]">Invalid: {result.invalid.slice(0, 5).join(", ")}{result.invalid.length > 5 ? ", ..." : ""}</dd>}
             </dl>
-            <Button type="button" className="h-auto rounded-full bg-foreground px-[18px] py-2.5 text-sm font-medium text-background" onClick={() => save.mutate(result.kept)} disabled={busy || !result.kept.length}>
-              Save {result.kept.length} recipients <span className="text-signal">→</span>
+            <Button type="button" className="h-auto rounded-full bg-foreground px-[18px] py-2.5 text-sm font-medium text-background" onClick={() => save.mutate(result.kept)} loading={save.isPending} disabled={busy || !result.kept.length}>
+              {save.isPending ? "Saving…" : <>Save {result.kept.length} recipients <span className="text-signal">→</span></>}
             </Button>
           </div>
         )}
@@ -117,7 +117,7 @@ export function RecipientsTab({ campaignId }: { campaignId: string }) {
                 <span className="flex items-center text-sm max-md:hidden"><i className={`glyph ${GLYPH[r.status] ?? "glyph-attn"}`} />{r.status}</span>
                 <span className="flex items-center justify-end gap-3">
                   {(r.attempts ?? 0) > 0 && <span className="eyebrow" title="Send attempts">x{r.attempts}</span>}
-                  {r.status === "pending" && <button type="button" className="rounded-full border border-input px-3 py-1 text-[13px] text-ink2 hover:border-foreground hover:text-foreground disabled:opacity-50" onClick={() => remove.mutate(r.id)} disabled={remove.isPending} aria-label={`Delete ${r.email}`}>Delete</button>}
+                  {r.status === "pending" && <button type="button" className="rounded-full border border-input px-3 py-1 text-[13px] text-ink2 hover:border-foreground hover:text-foreground disabled:opacity-50" onClick={() => remove.mutate(r.id)} disabled={remove.isPending} aria-busy={(remove.isPending && remove.variables === r.id) || undefined} aria-label={`Delete ${r.email}`}>{remove.isPending && remove.variables === r.id ? "Deleting…" : "Delete"}</button>}
                 </span>
               </li>
             ))}

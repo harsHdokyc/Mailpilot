@@ -40,15 +40,30 @@ const buttonVariants = cva(
   }
 )
 
+/** Small ring spinner; inherits the text colour. Decorative: the busy state is announced by aria-busy on the button. */
+function Spinner({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-block size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none", className)}
+    />
+  )
+}
+
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
+  loading = false,
+  disabled,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
+    /** Shows a spinner, disables the button and sets aria-busy. */
+    loading?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
@@ -57,10 +72,14 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      aria-busy={loading || undefined}
+      disabled={disabled || loading}
+      className={cn(buttonVariants({ variant, size, className }), "aria-busy:disabled:opacity-80")}
       {...props}
-    />
+    >
+      {asChild ? children : <>{loading && <Spinner />}{children}</>}
+    </Comp>
   )
 }
 
-export { Button, buttonVariants }
+export { Button, Spinner, buttonVariants }

@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CountsStrip } from "@/components/tracking/counts-strip";
 import { Ledger } from "@/components/tracking/ledger";
 import { Duel } from "@/components/tracking/duel";
+import { Spinner } from "@/components/ui/button";
 
 const FILTERS: [Filter, string][] = [["all", "All"], ["replied", "Replied"], ["sent", "Sent"], ["scheduled", "Scheduled"], ["attention", "Needs attention"]];
 
@@ -63,12 +64,12 @@ export function TrackingTab({ campaignId }: { campaignId: string }) {
             </div>
             <div className="flex items-center gap-4">
               <span className="eyebrow flex items-center"><i className="glyph glyph-live" aria-hidden />Live · updated {ago}s ago</span>
-              {status === "sending" && <button type="button" onClick={() => pause.mutate()} disabled={pause.isPending} className="rounded-full border border-foreground px-4 py-2 font-mono text-[11px] uppercase tracking-[0.09em] hover:bg-foreground hover:text-background disabled:opacity-50">Pause queue</button>}
+              {status === "sending" && <button type="button" onClick={() => pause.mutate()} disabled={pause.isPending} aria-busy={pause.isPending || undefined} className="inline-flex items-center gap-2 rounded-full border border-foreground px-4 py-2 font-mono text-[11px] uppercase tracking-[0.09em] hover:bg-foreground hover:text-background disabled:cursor-wait disabled:opacity-60">{pause.isPending ? <><Spinner className="size-3" />Pausing…</> : "Pause queue"}</button>}
               {status === "paused" && <span className="eyebrow">Queue paused</span>}
             </div>
           </div>
           {err && <p role="alert" className="pb-3 text-sm text-destructive">{err}</p>}
-          {shown.length ? <Ledger rows={shown} onDelete={(id) => remove.mutate(id)} deleting={remove.isPending} /> : <p className="border-t border-foreground py-8 text-sm text-ink2">Nothing in this view.</p>}
+          {shown.length ? <Ledger rows={shown} onDelete={(id) => remove.mutate(id)} deleting={remove.isPending ? remove.variables : null} /> : <p className="border-t border-foreground py-8 text-sm text-ink2">Nothing in this view.</p>}
         </div>
       )}
       <Duel rows={stats?.rows ?? []} canRead={stats?.canRead !== false} />

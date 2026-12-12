@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { LogoMark } from "@/components/brand/logo";
+import { Spinner } from "@/components/ui/button";
 
 const REPLIES = [
   { who: "Priya · 12:31", text: "Yes, send me the demo link.", cls: "-rotate-[8deg] left-0 top-[70px] bg-nude" },
@@ -11,6 +12,14 @@ const REPLIES = [
 
 export default function Login() {
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Coming back with the browser's back button restores the page from cache with busy still set.
+  useEffect(() => {
+    const reset = (e: PageTransitionEvent) => { if (e.persisted) setBusy(false); };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   // The server callback redirects here with ?error=auth&reason=<category>&ref=<requestId>; the real message is in logs/error.log under that ref.
   useEffect(() => {
@@ -21,13 +30,15 @@ export default function Login() {
   }, []);
 
   async function signIn() {
+    if (busy) return;
     setError(null);
+    setBusy(true);
     const next = new URLSearchParams(window.location.search).get("next") ?? "/dashboard";
     const { error } = await createClient().auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
     });
-    if (error) setError(error.message);
+    if (error) { setError(error.message); setBusy(false); } // on success the browser leaves for Google, so busy stays on
   }
 
   return (
@@ -54,9 +65,9 @@ export default function Login() {
         <span className="eyebrow">Sign in</span>
         <h2 className="mt-3.5 font-serif text-[clamp(40px,5vw,56px)] leading-[1.05] tracking-[-0.02em]">Welcome back.</h2>
         <p className="mt-3.5 max-w-[38ch] text-ink2">Use the Google account you send from. You choose what MailPilot can do with Gmail on the next screen.</p>
-        <button type="button" onClick={signIn} className="mt-8 flex h-[58px] w-full items-center justify-center gap-3.5 rounded-full bg-foreground text-base font-medium text-background transition-opacity hover:opacity-90">
-          <span className="grid size-[22px] place-items-center rounded-full bg-background text-[13px] font-semibold text-foreground" aria-hidden>G</span>
-          Continue with Google
+        <button type="button" onClick={signIn} disabled={busy} aria-busy={busy || undefined} className="mt-8 flex h-[58px] w-full items-center justify-center gap-3.5 rounded-full bg-foreground text-base font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-80">
+          {busy ? <Spinner className="size-[22px]" /> : <span className="grid size-[22px] place-items-center rounded-full bg-background text-[13px] font-semibold text-foreground" aria-hidden>G</span>}
+          {busy ? "Opening Google…" : "Continue with Google"}
         </button>
         {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
         <p className="mt-5 font-mono text-xs text-ink3">By continuing you agree to the Terms and Privacy Policy.</p>

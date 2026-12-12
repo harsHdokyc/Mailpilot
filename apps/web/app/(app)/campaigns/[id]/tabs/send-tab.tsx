@@ -119,8 +119,8 @@ export function SendTab({ campaignId }: { campaignId: string }) {
 
           {started && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => pause.mutate()} disabled={busy || status !== "sending"}>Pause</Button>
-              <Button type="button" variant="outline" className="rounded-full" onClick={() => post.mutate({ resume: true })} disabled={busy || status === "sending"}>Resume</Button>
+              <Button type="button" variant="outline" className="rounded-full" onClick={() => pause.mutate()} loading={pause.isPending} disabled={busy || status !== "sending"}>{pause.isPending ? "Pausing…" : "Pause"}</Button>
+              <Button type="button" variant="outline" className="rounded-full" onClick={() => post.mutate({ resume: true })} loading={post.isPending && !!post.variables?.resume} disabled={busy || status === "sending"}>{post.isPending && post.variables?.resume ? "Resuming…" : "Resume"}</Button>
               <span className="eyebrow">Status · {status}</span>
             </div>
           )}
